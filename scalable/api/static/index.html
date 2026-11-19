@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Firmware Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0F1319; --surface:#171D26; --surface2:#1D2430; --border:#2A323D;
+  --text:#E8ECF1; --text-dim:#8B96A5; --teal:#4FD1C5; --red:#F2545B;
+  --amber:#F2A93C; --blue:#5B9DF2; --green:#5FD68A;
+  color-scheme: dark;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+*{box-sizing:border-box}
+body{margin:0; background:var(--bg); color:var(--text);
+  font-family:'IBM Plex Sans',system-ui,-apple-system,sans-serif; font-size:16px; line-height:1.6}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.wrap{max-width:760px; margin:0 auto; padding:32px 20px 64px}
+header{display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:28px}
+h1{font-size:19px; font-weight:600; margin:0 0 4px}
+.fw-path{font-size:13px; color:var(--text-dim); word-break:break-all}
+.upload-btn{font-size:13px; color:var(--text-dim); background:var(--surface);
+  border:1px solid var(--border); border-radius:6px; padding:7px 12px; cursor:pointer; white-space:nowrap}
+.upload-btn:hover:not(:disabled){border-color:var(--teal); color:var(--teal)}
+.upload-btn:disabled{opacity:.5; cursor:wait}
+.upload-btn:focus-visible{outline:2px solid var(--teal); outline-offset:2px}
+.pipeline{display:flex; gap:8px; margin-bottom:28px}
+.stage{flex:1; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px 14px}
+.stage .label{font-size:12px; color:var(--text-dim); margin-bottom:2px}
+.stage .status{font-size:14px; font-weight:500}
+.ok{color:var(--green)} .run{color:var(--amber)} .bad{color:var(--red)} .wait{color:var(--text-dim)}
+.chain{background:var(--surface2); border:1px solid var(--teal); border-radius:10px; padding:18px 20px; margin-bottom:28px}
+.chain h2{font-size:14px; color:var(--teal); margin:0 0 12px; font-weight:600}
+.chain ol{margin:0; padding-left:20px}
+.chain li{margin-bottom:10px; font-size:14.5px}
+.chain li:last-child{margin-bottom:0}
+.errbox{border-color:var(--red)} .errbox h2{color:var(--red)}
+section{margin-bottom:26px}
+section h2{font-size:14px; color:var(--text-dim); font-weight:500; margin:0 0 10px}
+.row{display:flex; justify-content:space-between; gap:12px; padding:10px 0;
+  border-bottom:1px solid var(--border); font-size:13.5px}
+.row:last-child{border-bottom:none}
+.row .path{color:var(--text); word-break:break-all}
+.row .ctx{color:var(--text-dim); text-align:right; max-width:50%; word-break:break-all}
+.badge{display:inline-block; font-size:11px; padding:2px 7px; border-radius:4px; font-weight:500;
+  background:rgba(242,84,91,.15); color:var(--red)}
+.cve-card{background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:10px}
+.cve-top{display:flex; justify-content:space-between; align-items:center; margin-bottom:8px}
+.cve-id{font-size:14px; font-weight:500}
+.cvss{font-size:12px; padding:2px 8px; border-radius:4px; font-weight:600}
+.cve-summary{font-size:13px; color:var(--text-dim); line-height:1.5}
+.bar-track{height:4px; background:var(--border); border-radius:2px; margin-top:10px; overflow:hidden}
+.bar-fill{height:100%; border-radius:2px}
+.empty{color:var(--text-dim); font-size:13.5px; font-style:italic}
+.comp{font-size:13px; color:var(--text-dim); margin-bottom:8px}
+.sev{display:inline-block; font-size:11px; padding:1px 7px; border-radius:4px; margin-right:8px; font-weight:600; text-transform:uppercase}
+.sev.high{background:rgba(242,84,91,.15); color:var(--red)}
+.sev.medium{background:rgba(242,169,60,.15); color:var(--amber)}
+.sev.low{background:rgba(91,157,242,.15); color:var(--blue)}
+.summary{display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-bottom:28px}
+.summary:empty{display:none}
+.tile{background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px 12px}
+.tile .n{font-size:20px; font-weight:600; line-height:1.2}
+.tile .t{font-size:12px; color:var(--text-dim)}
+.hdr-actions{display:flex; gap:8px}
+details{background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px 14px; margin-bottom:8px}
+details summary{cursor:pointer; font-size:13.5px}
+details pre{margin:10px 0 0; font-size:12px; color:var(--text-dim); white-space:pre-wrap; word-break:break-all; max-height:320px; overflow:auto}
+.cve-id a{color:var(--text); text-decoration:none; border-bottom:1px dotted var(--text-dim)}
+.cve-id a:hover{color:var(--teal)}
+.hist a{display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px solid var(--border); font-size:13.5px; color:var(--text); text-decoration:none}
+.hist a:hover{color:var(--teal)}
+.hist a:last-child{border-bottom:none}
+#file-input{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Firmware analyzer</h1>
+      <div class="fw-path mono" id="fw-path">Upload a firmware image to start an analysis</div>
+    </div>
+    <div class="hdr-actions"><button class="upload-btn" id="export-btn" disabled>Export JSON</button><button class="upload-btn" id="upload-btn">Analyze firmware</button></div>
+    <input type="file" id="file-input">
+  </header>
+
+  <div class="chain errbox" id="error-box" hidden>
+    <h2>Analysis problem</h2>
+    <div id="error-text"></div>
+  </div>
+
+  <div class="summary" id="summary"></div>
+
+  <div class="pipeline">
+    <div class="stage"><div class="label">1 · Extraction</div><div class="status wait" id="st-extraction">Idle</div></div>
+    <div class="stage"><div class="label">2 · Filesystem</div><div class="status wait" id="st-filesystem">Idle</div></div>
+    <div class="stage"><div class="label">3 · CVE match</div><div class="status wait" id="st-cve">Idle</div></div>
+  </div>
+
+  <div class="chain">
+    <h2>Exploit chain analysis</h2>
+    <ol id="chain-list"><li class="empty">No analysis yet</li></ol>
+  </div>
+
+  <section><h2>Debug services</h2><div id="debug-services"></div></section>
+  <section>
+    <h2>Credential-pattern hits <span style="font-weight:400">— flagged for manual review, not confirmed secrets</span></h2>
+    <div id="creds"></div>
+  </section>
+  <section><h2>Private keys found</h2><div id="keys"></div></section>
+  <section><h2>Software versions &amp; CVE matches <span style="font-weight:400">— indicative, not confirmed exploitable</span></h2><div id="cves"></div></section>
+  <section><h2>Raw agent output <span style="font-weight:400">— what each agent actually returned</span></h2>
+    <div id="raw"><div class="empty">Raw agent output appears here as stages finish</div></div></section>
+  <section><h2>Recent analyses</h2><div class="hist" id="history"></div></section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STAGES = ['extraction', 'filesystem', 'cve'];
+const WAITING = '<div class="empty">Waiting for this stage…</div>';
+let timer = null;
+
+const agentData = (findings, name) => (findings.find(f => f.agent === name) || {}).data || null;
+const cvssColor = s => s >= 7 ? 'var(--red)' : s >= 4 ? 'var(--amber)' : 'var(--blue)';
+
+function setStage(name, text, cls){
+  const el = $('st-' + name);
+  el.textContent = text;
+  el.className = 'status ' + cls;
+}
+
+function renderStages(job, findings){
+  const have = new Set(findings.map(f => f.agent));
+  let activeSeen = false;
+  STAGES.forEach(name => {
+    if (have.has(name)) return setStage(name, 'Complete', 'ok');
+    if (job.status === 'failed' && !activeSeen){ activeSeen = true; return setStage(name, 'Failed', 'bad'); }
+    if (job.status === 'fast_running' && !activeSeen){ activeSeen = true; return setStage(name, 'Running', 'run'); }
+    if (job.status === 'queued' && !activeSeen){ activeSeen = true; return setStage(name, 'Queued', 'wait'); }
+    setStage(name, 'Waiting', 'wait');
+  });
+}
+
+function section(el, data, items, rowFn, pending){
+  if (data === null) { el.innerHTML = pending || WAITING; return; }
+  el.innerHTML = items.length ? items.map(rowFn).join('') : '<div class="empty">None found</div>';
+}
+
+function render(d){
+  const job = d.job, fs = agentData(d.findings, 'filesystem'), cve = agentData(d.findings, 'cve');
+  const sha = job.firmware_sha256 ? '  ·  sha256 ' + job.firmware_sha256.slice(0, 12) : '';
+  $('fw-path').textContent = job.firmware_filename + sha;
+  renderStages(job, d.findings);
+  current = d; $('export-btn').disabled = false;
+  renderSummary(d); renderRaw(d);
+
+  $('error-box').hidden = job.status !== 'failed';
+  $('error-text').textContent = job.error || '';
+
+  const chains = d.exploit_chains;
+  $('chain-list').innerHTML = chains.length
+    ? chains.map(c => '<li>' + (c.severity ? '<span class="sev ' + esc(c.severity) + '">' + esc(c.severity) + '</span>' : '') + esc(c.statement) + '</li>').join('')
+    : '<li class="empty">' + (job.status === 'failed' ? 'No chain: analysis did not finish' : 'Chain is built once all stages finish…') + '</li>';
+
+  section($('debug-services'), fs, (fs || {}).debug_services || [],
+    s => '<div class="row"><span class="path mono">' + esc(s) + '</span><span class="badge">exposed</span></div>');
+  section($('creds'), fs, (fs || {}).hardcoded_creds || [],
+    c => '<div class="row"><span class="path mono">' + esc(c.file) + '</span><span class="ctx mono">' + esc(c.match_context) + '</span></div>');
+  section($('keys'), fs, (fs || {}).private_keys_found || [],
+    k => '<div class="row"><span class="path mono">' + esc(k) + '</span></div>');
+
+  const matches = cve ? (cve.cve_matches || []) : null;
+  if (matches === null) { $('cves').innerHTML = WAITING; return; }
+  $('cves').innerHTML = matches.length ? matches.map(m => {
+    const head = '<div class="comp">' + esc(m.component) + ' <span class="mono">' + esc(m.version) + '</span>' + (m.total_matches ? ' · top ' + (m.candidate_cves || []).length + ' of ' + esc(m.total_matches) + ' matches, by CVSS' : '') + '</div>';
+    const list = m.candidate_cves || [];
+    if (!list.length) {
+      const why = m.error ? 'Lookup failed: ' + esc(m.error) : 'No candidate CVEs returned for this version';
+      return head + '<div class="empty" style="margin-bottom:14px">' + why + '</div>';
+    }
+    return head + list.map(cv => {
+      const score = cv.cvss || 0, color = cvssColor(score);
+      return '<div class="cve-card"><div class="cve-top"><span class="cve-id mono"><a href="https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(cv.id) + '" target="_blank" rel="noopener noreferrer">' + esc(cv.id) + '</a></span>' +
+        '<span class="cvss mono" style="background:' + color + '22;color:' + color + '">CVSS ' +
+        (cv.cvss != null ? Number(cv.cvss).toFixed(1) : '—') + '</span></div>' +
+        '<div class="cve-summary">' + esc(cv.summary) + '</div>' +
+        '<div class="bar-track"><div class="bar-fill" style="width:' + Math.min(100, score * 10) + '%;background:' + color + '"></div></div></div>';
+    }).join('');
+  }).join('') : '<div class="empty">No software versions identified</div>';
+}
+
+let current = null, rawKey = '';
+
+function renderSummary(d){
+  const fs = agentData(d.findings, 'filesystem'), cve = agentData(d.findings, 'cve');
+  const sev = {high: 0, medium: 0, low: 0};
+  d.exploit_chains.forEach(c => { if (c.severity in sev) sev[c.severity]++; });
+  const n = (obj, key) => obj ? (obj[key] || []).length : '—';
+  const total = cve ? (cve.cve_matches || []).reduce((t, m) => t + (m.total_matches || (m.candidate_cves || []).length), 0) : '—';
+  const tiles = [
+    [sev.high, 'high-severity chains', 'var(--red)'],
+    [sev.medium, 'medium-severity chains', 'var(--amber)'],
+    [n(fs, 'hardcoded_creds'), 'credential hits', 'var(--text)'],
+    [n(fs, 'private_keys_found'), 'private keys', 'var(--text)'],
+    [n(fs, 'debug_services'), 'debug services', 'var(--text)'],
+    [total, 'CVE matches', 'var(--text)'],
+  ];
+  $('summary').innerHTML = tiles.map(t =>
+    '<div class="tile"><div class="n mono" style="color:' + t[2] + '">' + esc(t[0]) + '</div><div class="t">' + t[1] + '</div></div>').join('');
+}
+
+function renderRaw(d){
+  const key = d.job.id + ':' + d.findings.length;
+  if (key === rawKey) return;          // don't collapse panels the user has open
+  rawKey = key;
+  const ex = agentData(d.findings, 'extraction');
+  const blocks = [];
+  if (ex) {
+    blocks.push(['Extraction: binwalk signature scan', ex.signature_scan]);
+    blocks.push(['Extraction: stderr (symlinks neutralized, skipped files)', ex.extraction_stderr_tail]);
+  }
+  d.findings.filter(f => f.agent !== 'extraction')
+    .forEach(f => blocks.push([f.agent + ' agent: raw JSON', JSON.stringify(f.data, null, 2)]));
+  $('raw').innerHTML = blocks.length
+    ? blocks.map(b => '<details><summary>' + esc(b[0]) + '</summary><pre class="mono">' + esc(b[1]) + '</pre></details>').join('')
+    : '<div class="empty">Raw agent output appears here as stages finish</div>';
+}
+
+async function loadHistory(){
+  try {
+    const d = await (await fetch('/jobs')).json();
+    $('history').innerHTML = d.jobs.length ? d.jobs.map(j => {
+      const cls = j.status === 'failed' ? 'bad' : (j.status === 'fast_done' || j.status === 'done') ? 'ok' : 'run';
+      return '<a href="#' + esc(j.id) + '"><span class="mono">' + esc(j.firmware_filename) + ' · ' + esc((j.firmware_sha256 || '').slice(0, 8)) +
+        '</span><span class="mono ' + cls + '">' + esc(j.status) + ' · ' + esc(new Date(j.submitted_at).toLocaleString()) + '</span></a>';
+    }).join('') : '<div class="empty">No analyses yet</div>';
+  } catch (e) { /* history is a convenience; ignore failures */ }
+}
+
+$('export-btn').addEventListener('click', () => {
+  if (!current) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(current, null, 2)], {type: 'application/json'}));
+  a.download = 'report-' + current.job.id.slice(0, 8) + '.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+window.addEventListener('hashchange', () => {
+  const id = location.hash.slice(1);
+  if (UUID.test(id)) poll(id);
+});
+
+function showMessage(msg){
+  $('error-box').hidden = false;
+  $('error-text').textContent = msg;
+}
+
+async function poll(id){
+  clearTimeout(timer);
+  try {
+    const r = await fetch('/jobs/' + id);
+    if (!r.ok) throw new Error('Job not found');
+    const d = await r.json();
+    render(d);
+    if (!['fast_done', 'done', 'failed'].includes(d.job.status)) timer = setTimeout(() => poll(id), 2000);
+    else loadHistory();
+  } catch (e) {
+    showMessage(e.message);
+  }
+}
+
+$('upload-btn').addEventListener('click', () => $('file-input').click());
+$('file-input').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('firmware', file);
+  $('upload-btn').disabled = true;
+  $('error-box').hidden = true;
+  try {
+    const r = await fetch('/jobs', { method: 'POST', body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Upload failed');
+    location.hash = j.id;
+    loadHistory();
+  } catch (err) {
+    showMessage(err.message);
+  } finally {
+    $('upload-btn').disabled = false;
+    e.target.value = '';
+  }
+});
+
+loadHistory();
+const initial = location.hash.slice(1);
+if (UUID.test(initial)) poll(initial);
+</script>
+</body>
+</html>

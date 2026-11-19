@@ -1,0 +1,93 @@
+"""Flask API: accept a firmware upload, queue the fast-tier job, report status/results."""
+import hashlib
+import os
+import uuid
+
+import psycopg
+from flask import Flask, jsonify, request, send_from_directory
+from psycopg.rows import dict_row
+from redis import Redis
+from rq import Queue
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("MAX_UPLOAD_MB", "256")) * 1024 * 1024
+
+DATABASE_URL = os.environ["DATABASE_URL"]
+REDIS_URL = os.environ["REDIS_URL"]
+FIRMWARE_DIR = os.environ.get("FIRMWARE_DIR", "/firmware")
+queue = Queue("fast", connection=Redis.from_url(REDIS_URL))
+
+
+@app.get("/")
+def dashboard():
+    return send_from_directory(os.path.join(os.path.dirname(__file__), "static"), "index.html")
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/jobs")
+def list_jobs():
+    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+        rows = conn.execute(
+            "SELECT id, firmware_filename, firmware_sha256, status, submitted_at "
+            "FROM jobs ORDER BY submitted_at DESC LIMIT 20"
+        ).fetchall()
+    return jsonify(jobs=rows)
+
+
+@app.post("/jobs")
+def create_job():
+    upload = request.files.get("firmware")
+    if upload is None or not upload.filename:
+        return jsonify(error="send the image as multipart field 'firmware'"), 400
+
+    job_id = str(uuid.uuid4())
+    path = os.path.join(FIRMWARE_DIR, f"{job_id}.bin")
+    digest = hashlib.sha256()
+    with open(path, "wb") as out:
+        while chunk := upload.stream.read(1 << 20):
+            digest.update(chunk)
+            out.write(chunk)
+
+    filename = os.path.basename(upload.filename)[:255]
+    with psycopg.connect(DATABASE_URL, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO jobs (id, firmware_filename, firmware_sha256) VALUES (%s, %s, %s)",
+            (job_id, filename, digest.hexdigest()),
+        )
+        try:
+            queue.enqueue("tasks.run_fast_tier", job_id, job_timeout=1800)
+        except Exception as e:
+            conn.execute("UPDATE jobs SET status = 'failed', error = %s WHERE id = %s",
+                         (f"could not queue job: {e}"[:2000], job_id))
+            return jsonify(error="queue unavailable", id=job_id), 503
+
+    return jsonify(id=job_id, status="queued"), 202
+
+
+@app.get("/jobs/<job_id>")
+def get_job(job_id):
+    try:
+        uuid.UUID(job_id)
+    except ValueError:
+        return jsonify(error="not found"), 404
+
+    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+        job = conn.execute(
+            "SELECT id, firmware_filename, firmware_sha256, status, submitted_at, "
+            "fast_tier_completed_at, deep_tier_completed_at, error FROM jobs WHERE id = %s",
+            (job_id,),
+        ).fetchone()
+        if job is None:
+            return jsonify(error="not found"), 404
+        findings = conn.execute(
+            "SELECT tier, agent, data FROM findings WHERE job_id = %s ORDER BY id", (job_id,)
+        ).fetchall()
+        chains = conn.execute(
+            "SELECT statement, severity FROM exploit_chains WHERE job_id = %s ORDER BY id", (job_id,)
+        ).fetchall()
+
+    return jsonify(job=job, findings=findings, exploit_chains=chains)

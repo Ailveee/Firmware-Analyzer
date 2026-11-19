@@ -1,0 +1,276 @@
+# Firmware / IoT Security Analyzer — Project Context
+
+Full context for working on this project. Feed this document in at
+the start of a session to pick up where things left off without
+re-deriving decisions or re-hitting already-solved bugs.
+
+---
+
+## Why
+
+Firmware security analysis has a repeatable shape: pull the image
+apart, hunt the filesystem for hardcoded creds and exposed debug
+services, match embedded software versions against known CVEs, and
+chain whatever's found into a plausible attack path. That shape is
+still done largely by hand, re-derived from scratch on every image.
+
+This project automates it — deliberately as a set of small,
+inspectable agents rather than one black-box pass. Each agent does
+one job, can be run and tested on its own, and produces output a
+human can check. Nothing here is an opaque LLM judgment call; the
+"exploit chain" is a deterministic correlation of findings, not a
+model's guess. Auditable at every step, not impressive because it's
+inscrutable — that's the actual design goal, not a side effect.
+
+## How — architecture decisions
+
+**Agents over autonomy.** Extraction, filesystem scanning, and CVE
+matching are bounded, deterministic tools, not an LLM deciding what
+to do next. Reliability over cleverness — especially for something
+meant to run against untrusted firmware.
+
+**MCP as the seam between agents.** Each agent is a standalone MCP
+server with one job. An orchestrating layer calls them and combines
+results. This is what the "multi-agent" framing actually buys: no
+agent needs to know how any other agent works, and each is
+independently testable.
+
+**Agent transport is moving from stdio-per-call to long-running HTTP
+MCP servers.** The original demo spawns a fresh subprocess + stdio
+session per tool call — fine for one script run, wrong for serving
+multiple concurrent jobs. Long-running agents, reachable over HTTP,
+let a pool of agents serve many jobs without per-call process
+startup cost.
+
+**Fast tier / deep tier split.** Extraction, filesystem scan, and CVE
+matching run synchronously inside one job (seconds). Ghidra static
+analysis and QEMU-based emulation/fuzzing — both much slower, both
+executing or disassembling untrusted code — run as a second,
+separately-queued job. A job's status is honestly two-phase: fast
+findings arrive quickly, deep findings arrive later. Nothing should
+force a fast analysis to wait on a slow or crashed deep-tier run.
+
+**Isolation is a first-class constraint.** The deep tier runs with no
+network egress by default (`network_mode: none`), with resource/time
+limits once built. This tool's job is poking at vendor code it has
+no reason to trust — that's the actual threat model, not a
+hypothetical.
+
+**System of record: PostgreSQL only.** Redis holds nothing durable —
+it's purely the RQ job broker. No split-brain between two stores
+with different consistency guarantees.
+
+**Stack: Flask + RQ + PostgreSQL + Podman Compose** — matching
+Sentinel Proxy's stack, so there's one set of operational patterns
+across projects instead of a different one per repo. RQ (not `arq`)
+specifically because it's the natural sync pairing for Flask — `arq`
+is asyncio-only and was only under consideration when FastAPI was. The
+agents' own MCP tool calls are still async internally (the MCP client
+SDK requires it), so each RQ task wraps its agent calls in
+`asyncio.run()`. Worth naming plainly as a seam, not a clean
+abstraction.
+
+**Working conventions for this project specifically:**
+- Documentation in Why/How/What format, no timeline or academic
+  framing, narrative over metrics-heavy — matching Sentinel Proxy's
+  documentation style.
+- Podman Compose, not Docker Compose (though the compose file syntax
+  is compatible with either).
+- The original demo (root-level files) stays functional and untouched
+  while the production rebuild (`scalable/`) is built alongside it —
+  never break the working thing to build the better thing.
+
+---
+
+## Components — interfaces
+
+### `extraction_agent.py` (MCP server, tool: `extraction-agent`)
+- `extract_firmware(firmware_path: str) -> dict`
+  Returns `signature_scan`, `extracted_dir`, `filesystem_root`,
+  `extraction_log_tail`, `extraction_stderr_tail`. Runs `binwalk` for
+  the signature scan, then `binwalk -e <basename>` with `cwd` set to
+  the firmware's own directory (see gotchas below for why not
+  `--directory`). Globs for the extracted directory since binwalk
+  prefixes it with an underscore and suffixes `-2`, `-3`, ... if one
+  already exists.
+
+### `filesystem_agent.py` (MCP server, tool: `filesystem-agent`)
+- `scan_filesystem(root: str) -> dict`
+  Returns `hardcoded_creds`, `weak_accounts`, `private_keys_found`,
+  `debug_services`. Regex-based: credential/key-pattern matching,
+  `/etc/passwd`+`/etc/shadow` weak-field checks, private-key PEM
+  markers, debug-service filename matching (telnetd, dropbear,
+  inetd/xinetd configs). Credential hits are pattern flags for manual
+  review, not confirmed secrets — stated explicitly in the dashboard UI.
+
+### `cve_agent.py` (MCP server, tool: `cve-agent`)
+- `find_software_versions(root: str) -> dict`
+  Regex-scans binaries/configs for busybox/dropbear/openssl/uclibc
+  version strings.
+- `match_cve(component: str, version: str) -> dict`
+  Queries the public NVD API (`services.nvd.nist.gov`), returns up to
+  5 candidate CVEs with id/summary/CVSS. Sleeps 1s between calls to
+  stay under the unauthenticated rate limit. An `NVD_API_KEY` env var
+  support is planned but not yet wired in.
+
+### `orchestrator.py` (MCP client, stdio)
+Connects to the three agents above via `StdioServerParameters` +
+`stdio_client`, runs them in sequence against one firmware image,
+builds the exploit chain (`build_chain()`), writes `report.json`.
+This is the piece being replaced by the Flask API + RQ worker in
+`scalable/` — the chain-building logic (`build_chain`) is duplicated
+client-side in JS in `dashboard.html` and should eventually live in
+one place only.
+
+### `dashboard.html`
+Published as a Claude artifact and also exists as a standalone file.
+Dark slate-blue theme (IBM Plex Sans/Mono), reads an uploaded
+`report.json` via `FileReader`, recomputes the exploit chain
+client-side (mirrors `build_chain()` in JS), renders findings with
+CVSS-colored severity bars. Ships with the actual DVRF run embedded
+as default data. Will move to polling a live API once one exists,
+replacing the upload-based flow.
+
+### `scalable/db/schema.sql`
+```sql
+jobs            -- id, firmware_filename, firmware_sha256, status
+                --   (queued/fast_running/fast_done/deep_queued/
+                --   deep_running/done/failed), timestamps, error
+findings        -- job_id, tier ('fast'|'deep'), agent, data (jsonb)
+exploit_chains  -- job_id, statement, severity
+cve_cache       -- component+version PK, fetched_at, response (jsonb)
+                --   — avoids re-hitting NVD for repeat vendor families
+```
+
+### `scalable/docker-compose.yml`
+Postgres and Redis are live services today. Every later service
+(extraction/filesystem/cve agents as HTTP MCP servers, Flask `api`,
+`worker-fast` and `worker-deep` as RQ workers, isolated `ghidra-agent`
+and `qemu-agent` with `network_mode: none`) is stubbed in as comments
+showing exact build paths, ports, env vars, and `depends_on` — the
+file is a map of the target topology, not just what's running.
+
+### `scalable/agents/`, `scalable/api/`, `scalable/worker/`, `scalable/dashboard/`
+Directory scaffolding exists; no code yet. Next actual build step.
+
+---
+
+## Current state
+
+The fast-tier pipeline (`orchestrator.py` + the three stdio agents)
+runs end-to-end against real firmware. Tested against **DVRF**
+(Damn Vulnerable Router Firmware, Linksys E1550 base) — source:
+`github.com/b1ack0wl/DVRF` (the original `praetorian-inc/DVRF` is
+archived), image at `DVRF/Firmware/DVRF_v05.bin`. That run found:
+`telnetd` as an exposed debug service, credential-pattern hits in
+`smbpasswd`/`ez-ipupdate`/`pppoecd`/`pppd`, a private-key reference in
+`libpolarssl.so`, and busybox 1.7.2 + openssl 0.9.6 — the openssl
+match returned real CVEs including **CVE-2002-0656** (buffer
+overflow, CVSS 7.5), which is a genuine, defensible finding.
+
+The production rebuild (`scalable/`) has its database schema and
+infrastructure skeleton in place. **Next step: convert the three
+fast-tier agents from stdio scripts into long-running HTTP MCP
+servers** — everything else in `scalable/` (the Flask API, the RQ
+workers) depends on that being done first.
+
+## Open decisions
+
+- **Ghidra/QEMU: one container each, or a shared isolated sandbox?**
+  They have different isolation needs — QEMU actually executes
+  untrusted code (higher risk), Ghidra only needs CPU/disk for static
+  analysis. Leaning toward separate containers but not committed.
+- **NVD API key wiring** — planned (`.env.example` already has the
+  slot), not yet implemented in `cve_agent.py`.
+- **Where `build_chain()` should live once the API exists** — right
+  now it's duplicated in Python (`orchestrator.py`) and JS
+  (`dashboard.html`); the RQ worker will need its own copy or a
+  shared source of truth.
+
+---
+
+## Gotchas already solved (don't rediscover these)
+
+1. **`mcp` package v2.x renamed `FastMCP` → `MCPServer`**, moved from
+   `mcp.server.fastmcp` to `mcp.server.mcpserver`. This postdates my
+   training data — confirmed against the official migration guide at
+   `py.sdk.modelcontextprotocol.io/v2/migration/`. Client-side
+   (`ClientSession`, `StdioServerParameters`, `stdio_client`) kept
+   their v1 import paths and call shapes in v2, so the orchestrator
+   needed no changes — only the three agent files did.
+
+2. **binwalk's `-e` extraction directory naming**: it prefixes the
+   output directory with an underscore — `_<basename>.extracted`, not
+   `<basename>.extracted` — and appends `-2`, `-3`, ... if a directory
+   of that name already exists from a prior run. `extraction_agent.py`
+   globs for all variants (`_<basename>.extracted`,
+   `_<basename>.extracted-*`, and the no-underscore forms for safety)
+   and takes the most recently modified match.
+
+3. **Don't pass `--directory` to `binwalk -e`.** It changes the output
+   layout in a way that broke the glob logic above. Instead, set
+   `cwd` to the firmware's own directory in the subprocess call and
+   run `binwalk -e <basename>` with a bare filename — this exactly
+   matches binwalk's default behavior when run manually from that
+   directory.
+
+4. **Old TRX-style SquashFS ("non-standard signature", common on
+   Broadcom/Linksys firmware like DVRF) needs `sasquatch`**, not
+   standard `squashfs-tools`/`unsquashfs`. Install the maintained fork:
+   `onekey-sec/sasquatch` — prebuilt `.deb` releases are available, no
+   compiling needed. `apt`'s `squashfs-tools` alone silently can't
+   extract this format.
+
+5. **NVD's public API is rate-limited without a key.**
+   `cve_agent.py` sleeps 1s between calls to stay under it; an API key
+   (free, from `nvd.nist.gov/developers/request-an-api-key`) raises
+   the limit substantially but isn't wired in yet.
+
+6. **When pasting multi-line file replacements into a terminal,
+   prefer a full heredoc overwrite (`cat > file << 'EOF' ... EOF`)
+   over asking for a re-download.** Re-downloads from the chat
+   interface repeatedly failed to actually overwrite the local files
+   during this project's early debugging — several turns were lost to
+   "the fix is right but you're still running the old file." Heredocs
+   sidestep that entirely.
+
+---
+
+## Update, 2026-11-19 (supersedes anything above that conflicts)
+
+**Done.** The scalable fast tier works end to end: three HTTP MCP agents,
+Flask API serving the dashboard at `/`, RQ `worker-fast`, Postgres
+findings/chains/`cve_cache`. Verified by uploading a firmware image over
+HTTP and getting findings and chains back.
+
+**Changed from earlier notes.**
+- Runtime is Docker Compose, not Podman. Compose ports 8101-8103 for the
+  agents (agents read `AGENT_PORT`), API on 8000.
+- Agents live in `scalable/agents/` as `*_agent.py` with
+  `Containerfile.*`; the root-level agents stay stdio for the demo.
+- Volumes: `firmware` (API writes, extraction reads, read-only there) and
+  `work` (extraction writes per-job dirs, other agents read-only).
+  Agents refuse paths outside those roots and never follow symlinks.
+- `build_chain()` now lives in `scalable/shared/chain.py`, returns
+  severities (`build_chain_scored`), and emits one statement per
+  component CVE summary instead of one per CVE. The dashboard no longer
+  recomputes chains. The root `orchestrator.py` keeps its own copy.
+- CVE matching tries an NVD CPE lookup first, then keyword search; the
+  result records `match_method` and `total_matches`. NVD calls share one
+  rate limiter (needed because MCP v2 runs sync tools on threads). The
+  worker checks `cve_cache` and only caches non-empty answers.
+- The DVRF image in the clone is `DVRF_v03.bin`, not v05.
+
+**Gotchas added.**
+- Don't edit the root-level agents' transport: `orchestrator.py` expects
+  stdio; an HTTP `mcp.run(...)` makes it hang silently.
+- Symlink-skip in the filesystem agent must come after the debug-service
+  filename check (telnetd is usually a symlink to busybox).
+- Docker named volumes take their owner from the image: the extraction
+  image pre-creates `/work` and `/firmware` owned by uid 10001.
+- Unset placeholder text like `<filesystem_root>` in shell commands is
+  parsed as a redirect; substitute the real path.
+
+**Still open.** Deep tier (Ghidra/QEMU, one container each vs shared
+sandbox), authentication, work-directory retention, more component
+patterns, hardening checks, SBOM export.

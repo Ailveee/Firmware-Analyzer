@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+RUN pip install --no-cache-dir "mcp>=2,<3" requests \
+    && useradd -m -u 10001 agent
+WORKDIR /app
+COPY cve_agent.py .
+USER agent
+EXPOSE 8003
+CMD ["python", "cve_agent.py"]

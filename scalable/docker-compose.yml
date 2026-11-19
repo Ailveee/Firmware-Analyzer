@@ -1,0 +1,104 @@
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fwuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fwpass}
+      POSTGRES_DB: ${POSTGRES_DB:-firmware_analyzer}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: docker.io/library/redis:7
+    ports:
+      - "6379:6379"
+
+  # ---------------------------------------------------------------
+  # Fast-tier agents — long-running HTTP MCP servers
+  # ---------------------------------------------------------------
+  extraction-agent:
+    build: { context: ./agents, dockerfile: Containerfile.extraction }
+    environment:
+      - AGENT_PORT=8101
+      - FIRMWARE_ROOT=/firmware
+      - WORK_ROOT=/work
+    volumes:
+      - firmware:/firmware:ro
+      - work:/work
+    ports: ["127.0.0.1:8101:8101"]
+
+  filesystem-agent:
+    build: { context: ./agents, dockerfile: Containerfile.filesystem }
+    environment:
+      - AGENT_PORT=8102
+      - WORK_ROOT=/work
+    volumes:
+      - work:/work:ro
+    depends_on: [extraction-agent]   # extraction creates the volume first, owned by the agent user
+    ports: ["127.0.0.1:8102:8102"]
+
+  cve-agent:
+    build: { context: ./agents, dockerfile: Containerfile.cve }
+    environment:
+      - AGENT_PORT=8103
+      - WORK_ROOT=/work
+      - NVD_API_KEY=${NVD_API_KEY:-}
+    volumes:
+      - work:/work:ro
+    depends_on: [extraction-agent]
+    ports: ["127.0.0.1:8103:8103"]
+    # Postgres-backed cve_cache lookup will live in the worker, not here.
+
+  # ---------------------------------------------------------------
+  # API + fast-tier worker — Flask + RQ, matching Sentinel Proxy's stack
+  # ---------------------------------------------------------------
+  api:
+    build: { context: ./api, dockerfile: Containerfile }
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-fwuser}:${POSTGRES_PASSWORD:-fwpass}@postgres:5432/${POSTGRES_DB:-firmware_analyzer}
+      - REDIS_URL=redis://redis:6379/0
+      - FIRMWARE_DIR=/firmware
+    volumes:
+      - firmware:/firmware
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: [postgres, redis]
+
+  worker-fast:
+    build: { context: ., dockerfile: worker/Containerfile }
+    command: sh -c 'rq worker fast --url "$$REDIS_URL"'
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-fwuser}:${POSTGRES_PASSWORD:-fwpass}@postgres:5432/${POSTGRES_DB:-firmware_analyzer}
+      - REDIS_URL=redis://redis:6379/0
+      - FIRMWARE_DIR=/firmware
+      - EXTRACTION_AGENT_URL=http://extraction-agent:8101/mcp
+      - FILESYSTEM_AGENT_URL=http://filesystem-agent:8102/mcp
+      - CVE_AGENT_URL=http://cve-agent:8103/mcp
+    depends_on: [postgres, redis, extraction-agent, filesystem-agent, cve-agent]
+
+  # ---------------------------------------------------------------
+  # Phase 4 — isolated deep-tier agents (Ghidra, QEMU) + deep worker
+  # ---------------------------------------------------------------
+  # ghidra-agent:
+  #   build: ./agents/ghidra
+  #   network_mode: none   # no egress — analyzes untrusted binaries
+  #
+  # qemu-agent:
+  #   build: ./agents/qemu
+  #   network_mode: none   # no egress — emulates untrusted firmware
+  #
+  # worker-deep:
+  #   build: ./worker
+  #   command: rq worker deep --url ${REDIS_URL}
+  #   environment:
+  #     - DATABASE_URL=${DATABASE_URL}
+  #     - REDIS_URL=${REDIS_URL}
+  #   depends_on: [postgres, redis]
+
+volumes:
+  pgdata:
+  work:
+  firmware:

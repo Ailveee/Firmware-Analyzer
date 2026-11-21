@@ -1,10 +1,12 @@
 """
 Filesystem Agent (MCP server)
-Scans an extracted firmware filesystem for classic IoT weaknesses:
-hardcoded credentials, weak /etc/passwd hashes, private keys,
-and debug services (telnet/dropbear) left enabled.
-Only reads paths under WORK_ROOT; credential hits are pattern flags
-for manual review, not confirmed secrets.
+Scans an extracted firmware filesystem for classic IoT weaknesses: hardcoded credentials,
+weak /etc/passwd hashes, private keys, and debug services (telnet/dropbear).
+
+Findings are split by file type. Matches in text files (configs, scripts) are candidate secrets.
+Matches inside compiled binaries are almost always prompts, format strings or key-parsing code,
+so they are reported separately and should not be read as secrets.
+Only reads paths under WORK_ROOT; never follows symlinks.
 """
 import os
 import re
@@ -15,21 +17,36 @@ mcp = MCPServer("filesystem-agent")
 WORK_ROOT = os.path.realpath(os.environ.get("WORK_ROOT", "/work"))
 
 CRED_PATTERNS = [
-    re.compile(r'(?i)(password|passwd|pwd)\s*[:=]\s*["\']?[^"\'\s]{3,}'),
-    re.compile(r'(?i)(api[_-]?key|secret|token)\s*[:=]\s*["\']?[A-Za-z0-9+/_\-]{8,}'),
+    re.compile(r'(?i)(?:password|passwd|pwd)\s*[:=]\s*["\']?(?P<val>[^"\'\s]{3,})'),
+    re.compile(r'(?i)(?:api[_-]?key|secret|token)\s*[:=]\s*["\']?(?P<val>[A-Za-z0-9+/_\-]{8,})'),
 ]
+PLACEHOLDER_START = ("%", "$", "<", "{", "@", "*", "(", "[")   # format strings, variables, templates
 PASSWD_LINE = re.compile(r'^([^:]+):([^:]*):(\d+):(\d+):')
 KEY_MARKERS = ["-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----",
                "-----BEGIN DSA PRIVATE KEY-----", "-----BEGIN OPENSSH PRIVATE KEY-----"]
 DEBUG_SERVICE_FILES = ["inetd.conf", "xinetd.conf", "telnetd", "dropbear"]
+MAX_FILE_BYTES = 300_000
+MAX_BINARY_HITS = 40
+
+
+def _first_cred(content: str):
+    for pattern in CRED_PATTERNS:
+        for m in pattern.finditer(content):
+            if not m.group("val").startswith(PLACEHOLDER_START):
+                return m
+    return None
+
+
+def _is_debug_name(fname: str) -> bool:
+    return any(marker in fname.lower() for marker in DEBUG_SERVICE_FILES)
 
 
 @mcp.tool()
 def scan_filesystem(root: str) -> dict:
     """
-    Walk the extracted firmware filesystem and report credential exposure,
-    weak/no-password accounts, embedded private keys, and debug services
-    (telnet/dropbear) referenced in init/config files.
+    Walk the extracted firmware filesystem and report credential exposure, weak/no-password
+    accounts, embedded private keys, and debug services. Text-file findings and
+    compiled-binary string matches are reported separately.
     """
     real = os.path.realpath(root) if root else ""
     if not real or not os.path.isdir(real) or os.path.commonpath([real, WORK_ROOT]) != WORK_ROOT:
@@ -41,6 +58,14 @@ def scan_filesystem(root: str) -> dict:
         "weak_accounts": [],
         "private_keys_found": [],
         "debug_services": [],
+        "credential_strings_in_binaries": [],
+        "key_markers_in_binaries": [],
+        "notes": [
+            "hardcoded_creds and private_keys_found come from text files only and are candidates "
+            "for manual review, not confirmed secrets.",
+            "*_in_binaries lists matches inside compiled files; these are usually prompts, "
+            "format strings or key-parsing code and do not feed the exploit chains.",
+        ],
     }
 
     for dirpath, _, filenames in os.walk(root):
@@ -48,16 +73,13 @@ def scan_filesystem(root: str) -> dict:
             fpath = os.path.join(dirpath, fname)
             rel = os.path.relpath(fpath, root)
 
-            # Extracted firmware can contain symlinks pointing outside the
-            # tree (e.g. /etc/passwd -> the container's own); never follow them.
+            # Extracted firmware can contain symlinks pointing outside the tree; never follow
+            # them. Record debug-service names first (telnetd is usually a symlink to busybox).
             if os.path.islink(fpath):
-                # still record debug-service names (telnetd is usually a
-                # symlink to busybox), but never read through the link
-                if any(marker in fname.lower() for marker in DEBUG_SERVICE_FILES):
+                if _is_debug_name(fname):
                     findings["debug_services"].append(rel)
                 continue
 
-            # /etc/passwd and /etc/shadow style checks
             if fname in ("passwd", "shadow"):
                 try:
                     with open(fpath, "r", errors="ignore") as f:
@@ -72,36 +94,33 @@ def scan_filesystem(root: str) -> dict:
                 except Exception:
                     pass
 
-            # debug service references
-            if any(marker in fname.lower() for marker in DEBUG_SERVICE_FILES):
+            if _is_debug_name(fname):
                 findings["debug_services"].append(rel)
 
-            # skip huge/binary files for text scans
             try:
-                size = os.path.getsize(fpath)
+                if os.path.getsize(fpath) > MAX_FILE_BYTES:
+                    continue
+                with open(fpath, "rb") as f:
+                    raw = f.read()
             except OSError:
                 continue
-            if size > 300_000:
-                continue
 
-            try:
-                with open(fpath, "r", errors="ignore") as f:
-                    content = f.read()
-            except Exception:
-                continue
+            is_binary = b"\x00" in raw[:4096]
+            content = raw.decode("latin-1")
+            has_key = any(marker in content for marker in KEY_MARKERS)
+            cred = _first_cred(content)
+            ctx = cred.group(0).replace("\x00", " ")[:120] if cred else None
 
-            for marker in KEY_MARKERS:
-                if marker in content:
+            if is_binary:
+                if has_key:
+                    findings["key_markers_in_binaries"].append(rel)
+                if cred and len(findings["credential_strings_in_binaries"]) < MAX_BINARY_HITS:
+                    findings["credential_strings_in_binaries"].append({"file": rel, "match_context": ctx})
+            else:
+                if has_key:
                     findings["private_keys_found"].append(rel)
-                    break
-
-            for pattern in CRED_PATTERNS:
-                m = pattern.search(content)
-                if m:
-                    findings["hardcoded_creds"].append(
-                        {"file": rel, "match_context": m.group(0).replace("\x00", " ")[:120]}
-                    )
-                    break  # one hit per file is enough for the report
+                if cred:
+                    findings["hardcoded_creds"].append({"file": rel, "match_context": ctx})
 
     return findings
 
@@ -110,5 +129,5 @@ if __name__ == "__main__":
     mcp.run(
         transport="streamable-http",
         host=os.environ.get("AGENT_HOST", "0.0.0.0"),
-        port=int(os.environ.get("AGENT_PORT", "8002")),
+        port=int(os.environ.get("AGENT_PORT", "8102")),
     )

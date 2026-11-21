@@ -120,7 +120,8 @@ details pre{margin:10px 0 0; font-size:12px; color:var(--text-dim); white-space:
     <h2>Credential-pattern hits <span style="font-weight:400">— flagged for manual review, not confirmed secrets</span></h2>
     <div id="creds"></div>
   </section>
-  <section><h2>Private keys found</h2><div id="keys"></div></section>
+  <section><h2>Private keys found <span style="font-weight:400">— in text files</span></h2><div id="keys"></div></section>
+  <section><h2>Strings inside compiled binaries <span style="font-weight:400">— usually prompts, format strings or key-parsing code, not secrets</span></h2><div id="binstrings"></div></section>
   <section><h2>Boot services <span style="font-weight:400">— present in the image, with evidence they start at boot</span></h2><div id="services"></div></section>
   <section><h2>Binary hardening <span style="font-weight:400">— share of executables with each mitigation</span></h2><div id="hardening"></div></section>
   <section><h2>Software versions &amp; CVE matches <span style="font-weight:400">— indicative, not confirmed exploitable</span></h2><div id="cves"></div></section>
@@ -176,7 +177,7 @@ function render(d){
   $('fw-path').textContent = job.firmware_filename + sha;
   renderStages(job, d.findings);
   current = d; $('export-btn').disabled = false; $('sbom-btn').disabled = !agentData(d.findings, 'cve');
-  renderSummary(d); renderRaw(d); renderServices(d); renderHardening(d);
+  renderSummary(d); renderRaw(d); renderServices(d); renderHardening(d); renderBinaryStrings(fs);
 
   $('error-box').hidden = job.status !== 'failed';
   $('error-text').textContent = job.error || '';
@@ -340,6 +341,18 @@ async function apiFetch(url, opts = {}){
     if (getKey() !== used) r = await send();
   }
   return r;
+}
+
+function renderBinaryStrings(fs){
+  const el = $('binstrings');
+  if (fs === null) { el.innerHTML = WAITING; return; }
+  const rows = [].concat(
+    (fs.credential_strings_in_binaries || []).map(c => ['credential-like string', c.file, c.match_context]),
+    (fs.key_markers_in_binaries || []).map(k => ['key marker', k, 'PEM header string inside a compiled file'])
+  );
+  el.innerHTML = rows.length
+    ? rows.map(r => '<div class="row"><span class="path mono">' + esc(r[1]) + '</span><span class="ctx mono">' + esc(r[0]) + ': ' + esc(r[2]) + '</span></div>').join('')
+    : '<div class="empty">None found</div>';
 }
 
 function showMessage(msg){

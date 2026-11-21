@@ -76,8 +76,10 @@ fast pipeline.
 
 Run against DVRF (Damn Vulnerable Router Firmware, Linksys E1550 base),
 the pipeline finds: `telnetd` present as a debug service (whether it starts at boot is not confirmed),
-credential-pattern hits in `smbpasswd`, `ez-ipupdate`, `pppoecd` and
-`pppd`, a private-key reference in `libpolarssl.so`, and the embedded
+credential-like strings and a PEM header string inside compiled
+binaries (`smbpasswd`, `pppd`, `libpolarssl.so` and others), which on
+inspection are prompts and key-parsing code and not secrets, so they are
+listed separately and do not drive exploit chains, and the embedded
 software busybox 1.7.2 and openssl 0.9.6, matched against 17 and 86
 candidate CVEs respectively. The hardening agent scores its 89 MIPS
 executables: none have stack canaries, none carry a non-executable-stack

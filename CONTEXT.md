@@ -310,3 +310,16 @@ dirs. Optional API-key auth: set API_KEY in scalable/.env; all /jobs routes then
 
 **Testing the janitor.** `docker compose run --rm -e FILE_RETENTION_DAYS=0 janitor python
 janitor.py --once` deletes files of every finished job (DB records stay).
+
+---
+
+## Update, 2026-11-21 (evidence fix)
+
+On DVRF_v03 the original "credential hits" were prompts/format strings inside compiled binaries
+(smbpasswd, pppd, pppoecd, ez-ipupdate) and the "private key" was the PEM header string inside
+libpolarssl.so. The filesystem agent now separates text-file findings (`hardcoded_creds`,
+`private_keys_found`; placeholder values like %s, <hidden>, $VAR are skipped) from compiled-binary
+matches (`credential_strings_in_binaries`, `key_markers_in_binaries`), which do not feed chains.
+Chain severities: debug service + real credentials is high only if startup is confirmed, else
+medium; debug service alone is a low-severity chain. A real key stored as a DER/binary blob would
+not be flagged (known gap).

@@ -27,6 +27,13 @@ def _startup_note(services) -> str:
             "is not confirmed." + ref_note)
 
 
+def _debug_configured(services) -> bool:
+    if not isinstance(services, dict):
+        return False
+    return any(s.get("debug") and s.get("startup_evidence") == "configured"
+               for s in services.get("services", []))
+
+
 def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, hardening=None) -> list:
     """Return (statement, severity) pairs, highest severity first."""
     chains = []
@@ -41,7 +48,15 @@ def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, har
             "Debug service (telnet/dropbear) present + weak/hardcoded credentials "
             "=> potential unauthenticated or trivially-authenticated remote shell access if it is enabled."
         )
-        chains.append((f"{statement} {_startup_note(services)}".strip(), "high"))
+        chains.append((f"{statement} {_startup_note(services)}".strip(),
+                       "high" if _debug_configured(services) else "medium"))
+    elif has_debug_service:
+        chains.append((
+            "Debug service (telnet/dropbear) present: a cleartext or weakly-protected remote shell "
+            "if it is enabled. No credentials were found in text files. "
+            + _startup_note(services).strip(),
+            "low",
+        ))
     if has_keys:
         chains.append((
             "Embedded private key found in filesystem => if reused across devices of the "

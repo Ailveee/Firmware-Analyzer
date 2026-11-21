@@ -75,7 +75,7 @@ fast pipeline.
 ### Results on a real image
 
 Run against DVRF (Damn Vulnerable Router Firmware, Linksys E1550 base),
-the pipeline finds: `telnetd` as an exposed debug service,
+the pipeline finds: `telnetd` present as a debug service (whether it starts at boot is not confirmed),
 credential-pattern hits in `smbpasswd`, `ez-ipupdate`, `pppoecd` and
 `pppd`, a private-key reference in `libpolarssl.so`, and the embedded
 software busybox 1.7.2 and openssl 0.9.6, matched against 17 and 86

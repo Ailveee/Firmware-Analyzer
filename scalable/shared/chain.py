@@ -38,8 +38,8 @@ def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, har
 
     if has_debug_service and (has_weak_account or has_hardcoded_creds):
         statement = (
-            "Debug service (telnet/dropbear) reachable + weak/hardcoded credentials "
-            "=> likely unauthenticated or trivially-authenticated remote shell access."
+            "Debug service (telnet/dropbear) present + weak/hardcoded credentials "
+            "=> potential unauthenticated or trivially-authenticated remote shell access if it is enabled."
         )
         chains.append((f"{statement} {_startup_note(services)}".strip(), "high"))
     if has_keys:

@@ -187,7 +187,7 @@ function render(d){
     : '<li class="empty">' + (job.status === 'failed' ? 'No chain: analysis did not finish' : 'Chain is built once all stages finish…') + '</li>';
 
   section($('debug-services'), fs, (fs || {}).debug_services || [],
-    s => '<div class="row"><span class="path mono">' + esc(s) + '</span><span class="badge">exposed</span></div>');
+    s => '<div class="row"><span class="path mono">' + esc(s) + '</span><span class="badge">present</span></div>');
   section($('creds'), fs, (fs || {}).hardcoded_creds || [],
     c => '<div class="row"><span class="path mono">' + esc(c.file) + '</span><span class="ctx mono">' + esc(c.match_context) + '</span></div>');
   section($('keys'), fs, (fs || {}).private_keys_found || [],

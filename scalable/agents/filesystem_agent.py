@@ -87,9 +87,9 @@ def scan_filesystem(root: str) -> dict:
                             m = PASSWD_LINE.match(line.strip())
                             if m:
                                 user, pwfield = m.group(1), m.group(2)
-                                if pwfield in ("", "x") or pwfield.startswith("$1$") or len(pwfield) < 13:
+                                if pwfield == "" or pwfield.startswith("$1$") or (len(pwfield) == 13 and not pwfield.startswith("$")):
                                     findings["weak_accounts"].append(
-                                        {"file": rel, "user": user, "field": pwfield or "<empty>"}
+                                        {"file": rel, "user": user, "field": (pwfield[:4] + "...") if pwfield else "<empty>"}
                                     )
                 except Exception:
                     pass

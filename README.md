@@ -112,6 +112,14 @@ accounts, so put it behind TLS before exposing it beyond localhost. A
 `janitor` service deletes uploads and extracted files after 7 days and job
 records after 90 (`FILE_RETENTION_DAYS`, `RECORD_RETENTION_DAYS`).
 
+## Test fixture
+
+`scalable/tests/make_fixture.sh` builds a tiny synthetic firmware with planted
+findings (an empty-password account, a text-file credential, a fake PEM key,
+a `telnetd` started from an init script, two component version strings, one
+hardened binary). `python tests/check_fixture.py` uploads it and asserts what
+comes back, so the detection paths that DVRF does not exercise are tested too.
+
 ## Roadmap
 
 Deep tier (Ghidra, QEMU) in isolated containers; comparing two

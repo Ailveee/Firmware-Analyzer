@@ -78,7 +78,8 @@ def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, har
         ))
 
     summary = hardening.get("summary") if isinstance(hardening, dict) else None
-    if summary and summary.get("executables"):
+    if summary and summary.get("executables") and (
+            summary["no_canary"] or summary["no_nx"] or summary["no_pie"] or summary["relro_none"]):
         n = summary["executables"]
         parts = [f"{summary['no_canary']} of {n} have no stack canary",
                  f"{summary['no_nx']} have no NX marker",

@@ -5,7 +5,7 @@ import pathlib
 import sys
 import time
 
-import httpx
+import requests
 
 BASE = os.environ.get("API_URL", "http://localhost:8000")
 
@@ -27,14 +27,14 @@ if not path.exists():
     sys.exit("firmware/fixture.sqfs missing: run bash tests/make_fixture.sh first")
 
 with path.open("rb") as f:
-    r = httpx.post(f"{BASE}/jobs", files={"firmware": (path.name, f)}, headers=headers, timeout=60)
+    r = requests.post(f"{BASE}/jobs", files={"firmware": (path.name, f)}, headers=headers, timeout=60)
 r.raise_for_status()
 job_id = r.json()["id"]
 print("job:", job_id)
 
 d = {}
 for _ in range(120):
-    d = httpx.get(f"{BASE}/jobs/{job_id}", headers=headers, timeout=30).json()
+    d = requests.get(f"{BASE}/jobs/{job_id}", headers=headers, timeout=30).json()
     if d["job"]["status"] in ("fast_done", "failed"):
         break
     time.sleep(3)

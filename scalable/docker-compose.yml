@@ -82,6 +82,7 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-fwuser}:${POSTGRES_PASSWORD:-fwpass}@postgres:5432/${POSTGRES_DB:-firmware_analyzer}
       - REDIS_URL=redis://redis:6379/0
       - FIRMWARE_DIR=/firmware
+      - API_KEY=${API_KEY:-}
     volumes:
       - firmware:/firmware
     ports: ["127.0.0.1:8000:8000"]
@@ -100,6 +101,18 @@ services:
       - HARDENING_AGENT_URL=http://hardening-agent:8104/mcp
       - SERVICES_AGENT_URL=http://services-agent:8105/mcp
     depends_on: [postgres, redis, extraction-agent, filesystem-agent, cve-agent, hardening-agent, services-agent]
+
+  janitor:
+    build: { context: ./janitor, dockerfile: Containerfile }
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-fwuser}:${POSTGRES_PASSWORD:-fwpass}@postgres:5432/${POSTGRES_DB:-firmware_analyzer}
+      - FILE_RETENTION_DAYS=${FILE_RETENTION_DAYS:-7}
+      - RECORD_RETENTION_DAYS=${RECORD_RETENTION_DAYS:-90}
+    volumes:
+      - firmware:/firmware
+      - work:/work
+    depends_on: [postgres]
+    restart: unless-stopped
 
   # ---------------------------------------------------------------
   # Phase 4 — isolated deep-tier agents (Ghidra, QEMU) + deep worker

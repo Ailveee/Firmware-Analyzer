@@ -80,6 +80,43 @@ def _startup_files(root: str) -> list:
     return sorted(found)
 
 
+MAX_REF_FILE = 4_000_000
+MAX_REF_BUDGET = 150_000_000
+
+
+def _cross_references(root: str, skip: set) -> dict:
+    """service name -> other files that mention it (busybox and already-cited evidence files excluded)."""
+    refs, budget = {}, MAX_REF_BUDGET
+    for dirpath, _, filenames in os.walk(root):
+        for fname in filenames:
+            path = os.path.join(dirpath, fname)
+            rel = os.path.relpath(path, root)
+            if rel in skip:
+                continue
+            try:
+                if os.path.islink(path) or not os.path.isfile(path):
+                    continue
+                size = os.path.getsize(path)
+                if size == 0 or size > MAX_REF_FILE or size > budget:
+                    continue
+                with open(path, "rb") as f:
+                    raw = f.read()
+            except OSError:
+                continue
+            budget -= size
+            if b"BusyBox v" in raw:
+                continue
+            names = {m.decode() for m in NAME_RE_B.findall(raw)} - {fname}
+            if not names:
+                continue
+            kind = "binary" if b"\x00" in raw[:4096] else "text"
+            for name in names:
+                refs.setdefault(name, []).append({"file": rel, "kind": kind})
+    for name in refs:
+        refs[name].sort(key=lambda r: (r["kind"] != "text", r["file"]))
+    return refs
+
+
 @mcp.tool()
 def find_boot_services(root: str) -> dict:
     """
@@ -124,6 +161,7 @@ def find_boot_services(root: str) -> dict:
         for name in {m.decode() for m in NAME_RE_B.findall(raw)}:
             hits.setdefault(name, []).append({"kind": "init-binary-string", "file": rel})
 
+    refs = _cross_references(real, set(files) | set(init_checked))
     out = []
     for name in sorted(set(present) | set(hits)):
         ev = sorted(hits.get(name, []), key=lambda e: KIND_RANK[e["kind"]])
@@ -146,6 +184,7 @@ def find_boot_services(root: str) -> dict:
             "service": name, "debug": name in DEBUG_SERVICES,
             "binary_paths": present.get(name, []), "startup_evidence": status,
             "evidence": ev[:5], "port": port, "port_source": source,
+            "referenced_by": refs.get(name, [])[:8], "reference_count": len(refs.get(name, [])),
         })
 
     return {
@@ -156,6 +195,7 @@ def find_boot_services(root: str) -> dict:
             "'configured' = a startup script, inittab or inetd entry launches the service; "
             "'weak' = the name appears inside a compiled init binary; 'none' = the binary "
             "is present but no evidence was found (not proof it is off).",
+            "'referenced_by' lists other files that mention the service name; they may launch it, but that is unconfirmed.",
         ],
     }
 

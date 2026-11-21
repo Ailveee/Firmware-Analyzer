@@ -17,9 +17,14 @@ def _startup_note(services) -> str:
         s = weak[0]
         return (f"Weak evidence: {s['service']} is referenced inside {s['evidence'][0]['file']}; "
                 f"confirm manually that it starts at boot.")
+
+    files = list(dict.fromkeys(r["file"] for s in debug for r in s.get("referenced_by", [])))[:3]
+    ref_note = (f" Other files that mention it (possible launchers, unconfirmed): {', '.join(files)}."
+                if files else "")
     if services.get("startup_files_checked"):
-        return "Note: no startup script launches it, so it may only run when started manually."
-    return "Note: no startup scripts were found in this image, so whether it starts at boot is not confirmed."
+        return "Note: no startup script launches it, so it may only run when started manually." + ref_note
+    return ("Note: no startup scripts were found in this image, so whether it starts at boot "
+            "is not confirmed." + ref_note)
 
 
 def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, hardening=None) -> list:
@@ -36,8 +41,7 @@ def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, har
             "Debug service (telnet/dropbear) reachable + weak/hardcoded credentials "
             "=> likely unauthenticated or trivially-authenticated remote shell access."
         )
-        note = _startup_note(services)
-        chains.append((f"{statement} {note}".strip(), "high"))
+        chains.append((f"{statement} {_startup_note(services)}".strip(), "high"))
     if has_keys:
         chains.append((
             "Embedded private key found in filesystem => if reused across devices of the "
@@ -58,10 +62,11 @@ def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, har
             "high" if top[0]["cvss"] >= 9.0 else "medium",
         ))
 
-    summary = (hardening or {}).get("summary") if isinstance(hardening, dict) else None
+    summary = hardening.get("summary") if isinstance(hardening, dict) else None
     if summary and summary.get("executables"):
         n = summary["executables"]
-        parts = [f"{summary['no_canary']} of {n} have no stack canary", f"{summary['no_nx']} have no NX marker",
+        parts = [f"{summary['no_canary']} of {n} have no stack canary",
+                 f"{summary['no_nx']} have no NX marker",
                  f"{summary['no_pie']} are not PIE", f"{summary['relro_none']} have no RELRO"]
         chains.append((
             "Binary hardening is weak across the image: " + ", ".join(parts) +

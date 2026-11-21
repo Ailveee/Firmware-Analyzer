@@ -1,0 +1,6 @@
+FROM python:3.12-slim
+RUN pip install --no-cache-dir "psycopg[binary]" && useradd -m -u 10001 app
+WORKDIR /app
+COPY janitor.py .
+USER app
+CMD ["python", "janitor.py"]

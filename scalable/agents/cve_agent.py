@@ -27,6 +27,12 @@ VERSION_PATTERNS = {
     "dropbear": re.compile(r'[Dd]ropbear[_\s]v?(\d+\.\d+)'),
     "openssl": re.compile(r'OpenSSL\s+(\d+\.\d+\.\d+)'),
     "uclibc": re.compile(r'uClibc\s+(\d+\.\d+\.\d+)'),
+    "lighttpd": re.compile(r'lighttpd[/\s-](\d+\.\d+\.\d+)'),
+    "dnsmasq": re.compile(r'[Dd]nsmasq(?:[- ]version)?[- ](\d+\.\d+)'),
+    "curl": re.compile(r'curl/(\d+\.\d+\.\d+)'),
+    "miniupnpd": re.compile(r'[Mm]ini[Uu][Pp][Nn][Pp]d[/\s](\d+\.\d+(?:\.\d+)?)'),
+    "zlib": re.compile(r'(?:inflate|deflate) (\d+\.\d+\.\d+(?:\.\d+)?) Copyright'),
+    "openssh": re.compile(r'OpenSSH_(\d+\.\d+)'),
 }
 
 
@@ -88,6 +94,12 @@ CPE_NAMES = {
     "dropbear": ("matt_johnston", "dropbear_ssh_server"),
     "openssl": ("openssl", "openssl"),
     "uclibc": ("uclibc", "uclibc"),
+    "lighttpd": ("lighttpd", "lighttpd"),
+    "dnsmasq": ("thekelleys", "dnsmasq"),
+    "curl": ("haxx", "curl"),
+    "miniupnpd": ("miniupnp_project", "miniupnpd"),
+    "zlib": ("zlib", "zlib"),
+    "openssh": ("openbsd", "openssh"),
 }
 
 

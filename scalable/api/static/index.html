@@ -252,7 +252,7 @@ function renderRaw(d){
 
 async function loadHistory(){
   try {
-    const d = await (await fetch('/jobs')).json();
+    const d = await (await apiFetch('/jobs')).json();
     $('history').innerHTML = d.jobs.length ? d.jobs.map(j => {
       const cls = j.status === 'failed' ? 'bad' : (j.status === 'fast_done' || j.status === 'done') ? 'ok' : 'run';
       return '<a href="#' + esc(j.id) + '"><span class="mono">' + esc(j.firmware_filename) + ' · ' + esc((j.firmware_sha256 || '').slice(0, 8)) +
@@ -283,7 +283,8 @@ function renderServices(d){
                  disabled: ['disabled in config', 'blue'], none: ['not confirmed', 'dim']};
   const rows = (s.services || []).map(v => {
     const l = label[v.startup_evidence] || ['unknown', 'dim'];
-    const where = (v.evidence && v.evidence[0]) ? v.evidence[0].file : ((v.binary_paths || [])[0] || '');
+    const refs = v.referenced_by || [];
+    const where = (v.evidence && v.evidence[0]) ? v.evidence[0].file : refs.length ? 'referenced by ' + refs[0].file + (refs.length > 1 ? ' +' + (refs.length - 1) : '') : ((v.binary_paths || [])[0] || '');
     const port = v.port ? ' · port ' + esc(v.port) + (v.port_source === 'default' ? ' (default)' : '') : '';
     return '<div class="row"><span class="path mono">' + esc(v.service) + port + '</span><span class="ctx mono">' +
       '<span class="pill ' + l[1] + '">' + l[0] + '</span>' + esc(where) + '</span></div>';
@@ -311,9 +312,35 @@ function renderHardening(d){
   }).join('') + '<div class="empty">' + esc(arch) + ' · ' + (s.shared_objects || 0) + ' shared libraries not scored · NX is judged from the PT_GNU_STACK marker only</div>';
 }
 
-$('sbom-btn').addEventListener('click', () => {
-  if (current) window.location.href = '/jobs/' + current.job.id + '/sbom';
+$('sbom-btn').addEventListener('click', async () => {
+  if (!current) return;
+  const r = await apiFetch('/jobs/' + current.job.id + '/sbom');
+  if (!r.ok) return showMessage('SBOM not available (' + r.status + ')');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await r.blob());
+  a.download = 'sbom-' + current.job.id.slice(0, 8) + '.cdx.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
 });
+
+function getKey(){ try { return sessionStorage.getItem('fwkey') || ''; } catch (e) { return ''; } }
+
+async function apiFetch(url, opts = {}){
+  const send = () => {
+    const k = getKey();
+    return fetch(url, k ? Object.assign({}, opts, {headers: Object.assign({}, opts.headers, {Authorization: 'Bearer ' + k})}) : opts);
+  };
+  const used = getKey();
+  let r = await send();
+  if (r.status === 401) {
+    if (getKey() === used) {
+      const k = window.prompt('This server requires an API key:');
+      if (k) { try { sessionStorage.setItem('fwkey', k); } catch (e) {} }
+    }
+    if (getKey() !== used) r = await send();
+  }
+  return r;
+}
 
 function showMessage(msg){
   $('error-box').hidden = false;
@@ -323,8 +350,8 @@ function showMessage(msg){
 async function poll(id){
   clearTimeout(timer);
   try {
-    const r = await fetch('/jobs/' + id);
-    if (!r.ok) throw new Error('Job not found');
+    const r = await apiFetch('/jobs/' + id);
+    if (!r.ok) throw new Error(r.status === 401 ? 'Unauthorized: an API key is required' : 'Job not found');
     const d = await r.json();
     render(d);
     if (!['fast_done', 'done', 'failed'].includes(d.job.status)) timer = setTimeout(() => poll(id), 2000);
@@ -343,7 +370,7 @@ $('file-input').addEventListener('change', async e => {
   $('upload-btn').disabled = true;
   $('error-box').hidden = true;
   try {
-    const r = await fetch('/jobs', { method: 'POST', body: fd });
+    const r = await apiFetch('/jobs', { method: 'POST', body: fd });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || 'Upload failed');
     location.hash = j.id;

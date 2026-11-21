@@ -1,5 +1,6 @@
 """Flask API: accept a firmware upload, queue the fast-tier job, report status/results."""
 import hashlib
+import hmac
 from datetime import datetime, timezone
 import os
 import uuid
@@ -17,6 +18,18 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 REDIS_URL = os.environ["REDIS_URL"]
 FIRMWARE_DIR = os.environ.get("FIRMWARE_DIR", "/firmware")
 queue = Queue("fast", connection=Redis.from_url(REDIS_URL))
+API_KEY = os.environ.get("API_KEY", "")
+
+
+@app.before_request
+def require_key():
+    """If API_KEY is set, every /jobs route needs 'Authorization: Bearer <key>'."""
+    if not API_KEY or not request.path.startswith("/jobs"):
+        return None
+    supplied = request.headers.get("Authorization", "").encode()
+    if not hmac.compare_digest(supplied, f"Bearer {API_KEY}".encode()):
+        return jsonify(error="unauthorized"), 401
+    return None
 
 
 @app.get("/")
@@ -69,7 +82,7 @@ def create_job():
     return jsonify(id=job_id, status="queued"), 202
 
 
-APPLICATIONS = {"busybox", "dropbear"}
+APPLICATIONS = {"busybox", "dropbear", "lighttpd", "dnsmasq", "miniupnpd", "openssh"}
 
 
 @app.get("/jobs/<job_id>/sbom")

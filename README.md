@@ -63,7 +63,8 @@ fast pipeline.
   filesystem, CVE, binary hardening, boot services)
   (`agents/`), a Flask API with a built-in dashboard (`api/`), the RQ
   worker (`worker/`), the exploit-chain logic (`shared/chain.py`) and
-  the Postgres schema (`db/`).
+  the Postgres schema (`db/`) and a janitor that expires old uploads
+  and extracted files (`janitor/`).
 - Root-level `extraction_agent.py`, `filesystem_agent.py`,
   `cve_agent.py`, `orchestrator.py`: the original single-firmware demo
   (stdio agents, sequential, no persistence), still working on its own.
@@ -102,12 +103,15 @@ DVRF: https://github.com/b1ack0wl/DVRF (the original
 praetorian-inc/DVRF is archived). Set `NVD_API_KEY` in `scalable/.env`
 (see `.env.example`) for a higher NVD rate limit.
 
-The API has no authentication and binds to localhost only. Don't expose
-it to a network as-is.
+The API binds to localhost only. Set `API_KEY` in `scalable/.env` to require
+`Authorization: Bearer <key>` on every `/jobs` route (the dashboard prompts
+for it once per session). It is a shared secret over plain HTTP, not user
+accounts, so put it behind TLS before exposing it beyond localhost. A
+`janitor` service deletes uploads and extracted files after 7 days and job
+records after 90 (`FILE_RETENTION_DAYS`, `RECORD_RETENTION_DAYS`).
 
 ## Roadmap
 
-Deep tier (Ghidra, QEMU) in isolated containers; more component
-patterns in the CVE agent; a cross-reference of which files mention each
-service; comparing two firmware versions; authentication and retention
-for the service.
+Deep tier (Ghidra, QEMU) in isolated containers; comparing two
+firmware versions; per-user accounts and TLS for the service; more
+detection patterns (kernel version, more components).

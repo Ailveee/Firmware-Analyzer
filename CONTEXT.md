@@ -294,3 +294,19 @@ are only weakly evidenced via `sbin/rc` strings; telnetd binary present, no star
 evidence from init-binary strings is noisy. The SBOM covers only the four detectable components.
 Positive control for hardening: `docker compose exec hardening-agent python -c "import
 hardening_agent as h; print(h._analyze('/bin/ls'))"` should show nx/pie/canary true, relro full.
+
+---
+
+## Update, 2026-11-21 (later)
+
+**Added.** Services agent cross-references (`referenced_by`: other files that mention a service
+name; unconfirmed leads, busybox and cited evidence files excluded; feeds the debug-service chain
+sentence). CVE agent detects lighttpd, dnsmasq, curl, miniupnpd, zlib, OpenSSH in addition to the
+original four (CPE vendor names for these are best-effort; a wrong one falls back to keyword search).
+`janitor` service: hourly, deletes /firmware/<job>.bin and /work/<job>/ for finished jobs older than
+FILE_RETENTION_DAYS (7), job rows older than RECORD_RETENTION_DAYS (90, 0 = keep), and orphaned
+dirs. Optional API-key auth: set API_KEY in scalable/.env; all /jobs routes then need
+`Authorization: Bearer <key>`; dashboard prompts and keeps it in sessionStorage.
+
+**Testing the janitor.** `docker compose run --rm -e FILE_RETENTION_DAYS=0 janitor python
+janitor.py --once` deletes files of every finished job (DB records stay).

@@ -75,7 +75,11 @@ def find_software_versions(root: str) -> dict:
         if len(found) == len(VERSION_PATTERNS):
             break
 
-    return {"versions_found": found}
+    cpes = {
+        c: f"cpe:2.3:a:{CPE_NAMES[c][0]}:{CPE_NAMES[c][1]}:{v}:*:*:*:*:*:*:*"
+        for c, v in found.items() if c in CPE_NAMES
+    }
+    return {"versions_found": found, "cpes": cpes}
 
 
 # NVD vendor/product names for the components we detect.

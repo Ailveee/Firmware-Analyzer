@@ -1,7 +1,7 @@
 """
-Fast-tier RQ task: extraction -> filesystem scan -> CVE match -> exploit chain.
-RQ tasks are sync, but the MCP client is async, so the agent calls run inside
-asyncio.run() (a known seam; see CONTEXT.md).
+Fast-tier RQ task: extraction -> filesystem scan -> (boot services | hardening | CVE match
+concurrently) -> exploit chain. RQ tasks are sync, but the MCP client is async, so the agent
+calls run inside asyncio.run() (a known seam; see CONTEXT.md).
 """
 import asyncio
 import json
@@ -17,6 +17,8 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 EXTRACTION_URL = os.environ.get("EXTRACTION_AGENT_URL", "http://extraction-agent:8101/mcp")
 FILESYSTEM_URL = os.environ.get("FILESYSTEM_AGENT_URL", "http://filesystem-agent:8102/mcp")
 CVE_URL = os.environ.get("CVE_AGENT_URL", "http://cve-agent:8103/mcp")
+HARDENING_URL = os.environ.get("HARDENING_AGENT_URL", "http://hardening-agent:8104/mcp")
+SERVICES_URL = os.environ.get("SERVICES_AGENT_URL", "http://services-agent:8105/mcp")
 FIRMWARE_DIR = os.environ.get("FIRMWARE_DIR", "/firmware")
 CACHE_TTL_DAYS = int(os.environ.get("CVE_CACHE_TTL_DAYS", "30"))
 
@@ -60,6 +62,40 @@ def _cache_put(conn, component: str, version: str, response: dict) -> None:
     )
 
 
+async def _optional_stage(conn, job_id: str, agent: str, url: str, tool: str, root: str) -> dict:
+    """A stage whose failure is recorded as a finding but does not fail the job."""
+    try:
+        data = await _call(url, tool, {"root": root})
+    except Exception as e:
+        data = {"error": f"{type(e).__name__}: {e}"[:500]}
+    _save_finding(conn, job_id, agent, data)
+    return data
+
+
+async def _cve_stage(conn, job_id: str, fs_root: str) -> list:
+    versions_resp = await _call(CVE_URL, "find_software_versions", {"root": fs_root})
+    if "error" in versions_resp:
+        raise PipelineError(f"version scan: {versions_resp['error']}")
+    versions = versions_resp.get("versions_found", {})
+
+    cve_results = []
+    for component, version in versions.items():
+        match = _cache_get(conn, component, version)
+        if match is None:
+            match = await _call(CVE_URL, "match_cve", {"component": component, "version": version})
+            # Only cache real, non-empty answers: an NVD error or an empty search
+            # shouldn't stick for 30 days.
+            if "error" not in match and match.get("candidate_cves"):
+                _cache_put(conn, component, version, match)
+        cve_results.append(match)
+    _save_finding(conn, job_id, "cve", {
+        "software_versions": versions,
+        "cpes": versions_resp.get("cpes", {}),
+        "cve_matches": cve_results,
+    })
+    return cve_results
+
+
 async def _pipeline(conn, job_id: str) -> None:
     firmware_path = os.path.join(FIRMWARE_DIR, f"{job_id}.bin")
 
@@ -77,24 +113,14 @@ async def _pipeline(conn, job_id: str) -> None:
         raise PipelineError(f"filesystem scan: {fs_findings['error']}")
     _save_finding(conn, job_id, "filesystem", fs_findings)
 
-    versions_resp = await _call(CVE_URL, "find_software_versions", {"root": fs_root})
-    if "error" in versions_resp:
-        raise PipelineError(f"version scan: {versions_resp['error']}")
-    versions = versions_resp.get("versions_found", {})
+    # These three are independent; each saves its own finding as soon as it finishes.
+    services, hardening, cve_results = await asyncio.gather(
+        _optional_stage(conn, job_id, "services", SERVICES_URL, "find_boot_services", fs_root),
+        _optional_stage(conn, job_id, "hardening", HARDENING_URL, "check_hardening", fs_root),
+        _cve_stage(conn, job_id, fs_root),
+    )
 
-    cve_results = []
-    for component, version in versions.items():
-        match = _cache_get(conn, component, version)
-        if match is None:
-            match = await _call(CVE_URL, "match_cve", {"component": component, "version": version})
-            # Only cache real, non-empty answers: an NVD error or an empty keyword
-            # search shouldn't stick for 30 days.
-            if "error" not in match and match.get("candidate_cves"):
-                _cache_put(conn, component, version, match)
-        cve_results.append(match)
-    _save_finding(conn, job_id, "cve", {"software_versions": versions, "cve_matches": cve_results})
-
-    for statement, severity in build_chain_scored(fs_findings, cve_results):
+    for statement, severity in build_chain_scored(fs_findings, cve_results, services, hardening):
         conn.execute(
             "INSERT INTO exploit_chains (job_id, statement, severity) VALUES (%s, %s, %s)",
             (job_id, statement, severity),

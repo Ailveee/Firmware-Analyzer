@@ -1,8 +1,29 @@
 """Exploit-chain correlation: a deterministic function of the findings, no LLM involved."""
 
+RANK = {"high": 0, "medium": 1, "low": 2}
 
-def build_chain_scored(fs_findings: dict, cve_findings: list) -> list:
-    """Return (statement, severity) pairs. Severity is 'high' | 'medium' | 'low'."""
+
+def _startup_note(services) -> str:
+    """One sentence on whether the debug service is known to start at boot."""
+    if not isinstance(services, dict) or "services" not in services:
+        return ""
+    debug = [s for s in services["services"] if s.get("debug")]
+    configured = [s for s in debug if s.get("startup_evidence") == "configured"]
+    if configured:
+        s = configured[0]
+        return f"Startup evidence: {s['service']} is launched from {s['evidence'][0]['file']}."
+    weak = [s for s in debug if s.get("startup_evidence") == "weak"]
+    if weak:
+        s = weak[0]
+        return (f"Weak evidence: {s['service']} is referenced inside {s['evidence'][0]['file']}; "
+                f"confirm manually that it starts at boot.")
+    if services.get("startup_files_checked"):
+        return "Note: no startup script launches it, so it may only run when started manually."
+    return "Note: no startup scripts were found in this image, so whether it starts at boot is not confirmed."
+
+
+def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, hardening=None) -> list:
+    """Return (statement, severity) pairs, highest severity first."""
     chains = []
 
     has_weak_account = bool(fs_findings.get("weak_accounts"))
@@ -11,11 +32,12 @@ def build_chain_scored(fs_findings: dict, cve_findings: list) -> list:
     has_keys = bool(fs_findings.get("private_keys_found"))
 
     if has_debug_service and (has_weak_account or has_hardcoded_creds):
-        chains.append((
+        statement = (
             "Debug service (telnet/dropbear) reachable + weak/hardcoded credentials "
-            "=> likely unauthenticated or trivially-authenticated remote shell access.",
-            "high",
-        ))
+            "=> likely unauthenticated or trivially-authenticated remote shell access."
+        )
+        note = _startup_note(services)
+        chains.append((f"{statement} {note}".strip(), "high"))
     if has_keys:
         chains.append((
             "Embedded private key found in filesystem => if reused across devices of the "
@@ -35,11 +57,25 @@ def build_chain_scored(fs_findings: dict, cve_findings: list) -> list:
             f"fixes without changing the version string.",
             "high" if top[0]["cvss"] >= 9.0 else "medium",
         ))
+
+    summary = (hardening or {}).get("summary") if isinstance(hardening, dict) else None
+    if summary and summary.get("executables"):
+        n = summary["executables"]
+        parts = [f"{summary['no_canary']} of {n} have no stack canary", f"{summary['no_nx']} have no NX marker",
+                 f"{summary['no_pie']} are not PIE", f"{summary['relro_none']} have no RELRO"]
+        chains.append((
+            "Binary hardening is weak across the image: " + ", ".join(parts) +
+            " => memory-corruption bugs in these binaries (such as the CVE candidates above) "
+            "are easier to turn into code execution.",
+            "medium" if summary["no_canary"] / n >= 0.8 else "low",
+        ))
+
     if not chains:
         chains.append((
             "No high-confidence chain identified from this pass — findings below are still worth manual review.",
             "low",
         ))
+    chains.sort(key=lambda c: RANK[c[1]])
     return chains
 
 

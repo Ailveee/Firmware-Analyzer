@@ -59,7 +59,8 @@ fast pipeline.
 
 ## What
 
-- `scalable/`: the containerized service. Three HTTP MCP agents
+- `scalable/`: the containerized service. Five HTTP MCP agents (extraction,
+  filesystem, CVE, binary hardening, boot services)
   (`agents/`), a Flask API with a built-in dashboard (`api/`), the RQ
   worker (`worker/`), the exploit-chain logic (`shared/chain.py`) and
   the Postgres schema (`db/`).
@@ -77,8 +78,12 @@ the pipeline finds: `telnetd` as an exposed debug service,
 credential-pattern hits in `smbpasswd`, `ez-ipupdate`, `pppoecd` and
 `pppd`, a private-key reference in `libpolarssl.so`, and the embedded
 software busybox 1.7.2 and openssl 0.9.6, matched against 17 and 86
-candidate CVEs respectively (including CVE-2002-0656, a buffer
-overflow in OpenSSL, CVSS 7.5).
+candidate CVEs respectively. The hardening agent scores its 89 MIPS
+executables: none have stack canaries, none carry a non-executable-stack
+marker, and 80 are not PIE. The boot-services agent finds no startup
+scripts (DVRF launches services from a compiled `rc` binary), so it
+reports service names inside `sbin/rc` as weak evidence only. A
+CycloneDX SBOM of the detected components can be exported.
 
 ## Run it
 
@@ -102,7 +107,7 @@ it to a network as-is.
 
 ## Roadmap
 
-Deep tier (Ghidra, QEMU) in isolated containers; binary hardening checks
-(NX, PIE, RELRO, canaries); more component patterns in the CVE agent; an
-SBOM export; comparing two firmware versions; authentication and
-retention for the service.
+Deep tier (Ghidra, QEMU) in isolated containers; more component
+patterns in the CVE agent; a cross-reference of which files mention each
+service; comparing two firmware versions; authentication and retention
+for the service.

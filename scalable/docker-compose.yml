@@ -53,6 +53,26 @@ services:
     ports: ["127.0.0.1:8103:8103"]
     # Postgres-backed cve_cache lookup will live in the worker, not here.
 
+  hardening-agent:
+    build: { context: ./agents, dockerfile: Containerfile.hardening }
+    environment:
+      - AGENT_PORT=8104
+      - WORK_ROOT=/work
+    volumes:
+      - work:/work:ro
+    depends_on: [extraction-agent]
+    ports: ["127.0.0.1:8104:8104"]
+
+  services-agent:
+    build: { context: ./agents, dockerfile: Containerfile.services }
+    environment:
+      - AGENT_PORT=8105
+      - WORK_ROOT=/work
+    volumes:
+      - work:/work:ro
+    depends_on: [extraction-agent]
+    ports: ["127.0.0.1:8105:8105"]
+
   # ---------------------------------------------------------------
   # API + fast-tier worker — Flask + RQ, matching Sentinel Proxy's stack
   # ---------------------------------------------------------------
@@ -77,7 +97,9 @@ services:
       - EXTRACTION_AGENT_URL=http://extraction-agent:8101/mcp
       - FILESYSTEM_AGENT_URL=http://filesystem-agent:8102/mcp
       - CVE_AGENT_URL=http://cve-agent:8103/mcp
-    depends_on: [postgres, redis, extraction-agent, filesystem-agent, cve-agent]
+      - HARDENING_AGENT_URL=http://hardening-agent:8104/mcp
+      - SERVICES_AGENT_URL=http://services-agent:8105/mcp
+    depends_on: [postgres, redis, extraction-agent, filesystem-agent, cve-agent, hardening-agent, services-agent]
 
   # ---------------------------------------------------------------
   # Phase 4 — isolated deep-tier agents (Ghidra, QEMU) + deep worker

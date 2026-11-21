@@ -274,3 +274,23 @@ HTTP and getting findings and chains back.
 **Still open.** Deep tier (Ghidra/QEMU, one container each vs shared
 sandbox), authentication, work-directory retention, more component
 patterns, hardening checks, SBOM export.
+
+---
+
+## Update, 2026-11-21
+
+**Added.** Two agents (`scalable/agents/`): `hardening_agent.py` (ELF NX/PIE/RELRO/canary via
+pyelftools, port 8104) and `services_agent.py` (network services plus evidence they start at
+boot, port 8105). Worker runs services, hardening and CVE concurrently after the filesystem scan;
+each saves its own finding; services/hardening failures are recorded as findings but don't fail
+the job. `GET /jobs/<id>/sbom` returns CycloneDX 1.5 built from the CVE finding (the CVE agent now
+also returns CPE names). `build_chain_scored(fs, cve, services, hardening)` adds startup evidence
+to the debug-service chain, a hardening chain, and sorts chains by severity.
+
+**Verified on DVRF_v03.** 89 MIPS executables, none with canaries; no startup scripts, so services
+are only weakly evidenced via `sbin/rc` strings; telnetd binary present, no startup evidence found.
+
+**Known limits.** NX is judged from PT_GNU_STACK only (unreliable on old MIPS toolchains). Weak
+evidence from init-binary strings is noisy. The SBOM covers only the four detectable components.
+Positive control for hardening: `docker compose exec hardening-agent python -c "import
+hardening_agent as h; print(h._analyze('/bin/ls'))"` should show nx/pie/canary true, relro full.

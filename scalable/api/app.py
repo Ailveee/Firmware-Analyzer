@@ -1,5 +1,6 @@
 """Flask API: accept a firmware upload, queue the fast-tier job, report status/results."""
 import hashlib
+from datetime import datetime, timezone
 import os
 import uuid
 
@@ -66,6 +67,68 @@ def create_job():
             return jsonify(error="queue unavailable", id=job_id), 503
 
     return jsonify(id=job_id, status="queued"), 202
+
+
+APPLICATIONS = {"busybox", "dropbear"}
+
+
+@app.get("/jobs/<job_id>/sbom")
+def get_sbom(job_id):
+    try:
+        uuid.UUID(job_id)
+    except ValueError:
+        return jsonify(error="not found"), 404
+
+    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+        job = conn.execute(
+            "SELECT id, firmware_filename, firmware_sha256 FROM jobs WHERE id = %s", (job_id,)
+        ).fetchone()
+        if job is None:
+            return jsonify(error="not found"), 404
+        row = conn.execute(
+            "SELECT data FROM findings WHERE job_id = %s AND agent = 'cve' ORDER BY id DESC LIMIT 1",
+            (job_id,),
+        ).fetchone()
+    if row is None:
+        return jsonify(error="software inventory not available yet"), 409
+
+    versions = row["data"].get("software_versions", {})
+    cpes = row["data"].get("cpes", {})
+    components = []
+    for name, version in sorted(versions.items()):
+        comp = {
+            "type": "application" if name in APPLICATIONS else "library",
+            "bom-ref": f"{name}@{version}",
+            "name": name,
+            "version": version,
+            "purl": f"pkg:generic/{name}@{version}",
+            "properties": [{
+                "name": "firmware-analyzer:detection",
+                "value": "version string found in a binary or config; not verified against the build",
+            }],
+        }
+        if name in cpes:
+            comp["cpe"] = cpes[name]
+        components.append(comp)
+
+    firmware = {"type": "firmware", "name": job["firmware_filename"]}
+    if job["firmware_sha256"]:
+        firmware["hashes"] = [{"alg": "SHA-256", "content": job["firmware_sha256"]}]
+    bom = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "version": 1,
+        "serialNumber": f"urn:uuid:{job_id}",
+        "metadata": {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "tools": {"components": [{"type": "application", "name": "firmware-analyzer"}]},
+            "component": firmware,
+        },
+        "components": components,
+    }
+    resp = jsonify(bom)
+    resp.headers["Content-Disposition"] = f'attachment; filename="sbom-{job_id[:8]}.cdx.json"'
+    return resp
 
 
 @app.get("/jobs/<job_id>")

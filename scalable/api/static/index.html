@@ -29,8 +29,8 @@ h1{font-size:19px; font-weight:600; margin:0 0 4px}
 .upload-btn:hover:not(:disabled){border-color:var(--teal); color:var(--teal)}
 .upload-btn:disabled{opacity:.5; cursor:wait}
 .upload-btn:focus-visible{outline:2px solid var(--teal); outline-offset:2px}
-.pipeline{display:flex; gap:8px; margin-bottom:28px}
-.stage{flex:1; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px 14px}
+.pipeline{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:28px}
+.stage{flex:1; min-width:130px; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px 14px}
 .stage .label{font-size:12px; color:var(--text-dim); margin-bottom:2px}
 .stage .status{font-size:14px; font-weight:500}
 .ok{color:var(--green)} .run{color:var(--amber)} .bad{color:var(--red)} .wait{color:var(--text-dim)}
@@ -76,6 +76,11 @@ details pre{margin:10px 0 0; font-size:12px; color:var(--text-dim); white-space:
 .hist a{display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px solid var(--border); font-size:13.5px; color:var(--text); text-decoration:none}
 .hist a:hover{color:var(--teal)}
 .hist a:last-child{border-bottom:none}
+.pill{display:inline-block; font-size:11px; padding:1px 7px; border-radius:4px; font-weight:500; margin-right:6px}
+.pill.red{background:rgba(242,84,91,.15); color:var(--red)}
+.pill.amber{background:rgba(242,169,60,.15); color:var(--amber)}
+.pill.blue{background:rgba(91,157,242,.15); color:var(--blue)}
+.pill.dim{background:var(--border); color:var(--text-dim)}
 #file-input{display:none}
 </style>
 </head>
@@ -86,7 +91,7 @@ details pre{margin:10px 0 0; font-size:12px; color:var(--text-dim); white-space:
       <h1>Firmware analyzer</h1>
       <div class="fw-path mono" id="fw-path">Upload a firmware image to start an analysis</div>
     </div>
-    <div class="hdr-actions"><button class="upload-btn" id="export-btn" disabled>Export JSON</button><button class="upload-btn" id="upload-btn">Analyze firmware</button></div>
+    <div class="hdr-actions"><button class="upload-btn" id="sbom-btn" disabled>Export SBOM</button><button class="upload-btn" id="export-btn" disabled>Export JSON</button><button class="upload-btn" id="upload-btn">Analyze firmware</button></div>
     <input type="file" id="file-input">
   </header>
 
@@ -100,7 +105,9 @@ details pre{margin:10px 0 0; font-size:12px; color:var(--text-dim); white-space:
   <div class="pipeline">
     <div class="stage"><div class="label">1 · Extraction</div><div class="status wait" id="st-extraction">Idle</div></div>
     <div class="stage"><div class="label">2 · Filesystem</div><div class="status wait" id="st-filesystem">Idle</div></div>
-    <div class="stage"><div class="label">3 · CVE match</div><div class="status wait" id="st-cve">Idle</div></div>
+    <div class="stage"><div class="label">3 · Boot services</div><div class="status wait" id="st-services">Idle</div></div>
+    <div class="stage"><div class="label">4 · Hardening</div><div class="status wait" id="st-hardening">Idle</div></div>
+    <div class="stage"><div class="label">5 · CVE match</div><div class="status wait" id="st-cve">Idle</div></div>
   </div>
 
   <div class="chain">
@@ -114,6 +121,8 @@ details pre{margin:10px 0 0; font-size:12px; color:var(--text-dim); white-space:
     <div id="creds"></div>
   </section>
   <section><h2>Private keys found</h2><div id="keys"></div></section>
+  <section><h2>Boot services <span style="font-weight:400">— present in the image, with evidence they start at boot</span></h2><div id="services"></div></section>
+  <section><h2>Binary hardening <span style="font-weight:400">— share of executables with each mitigation</span></h2><div id="hardening"></div></section>
   <section><h2>Software versions &amp; CVE matches <span style="font-weight:400">— indicative, not confirmed exploitable</span></h2><div id="cves"></div></section>
   <section><h2>Raw agent output <span style="font-weight:400">— what each agent actually returned</span></h2>
     <div id="raw"><div class="empty">Raw agent output appears here as stages finish</div></div></section>
@@ -125,7 +134,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STAGES = ['extraction', 'filesystem', 'cve'];
+const STAGES = ['extraction', 'filesystem', 'services', 'hardening', 'cve'];
+const PARALLEL = ['services', 'hardening', 'cve'];
 const WAITING = '<div class="empty">Waiting for this stage…</div>';
 let timer = null;
 
@@ -140,11 +150,16 @@ function setStage(name, text, cls){
 
 function renderStages(job, findings){
   const have = new Set(findings.map(f => f.agent));
+  const bad = new Set(findings.filter(f => f.data && f.data.error).map(f => f.agent));
   let activeSeen = false;
   STAGES.forEach(name => {
-    if (have.has(name)) return setStage(name, 'Complete', 'ok');
+    if (have.has(name)) return bad.has(name) ? setStage(name, 'Error', 'bad') : setStage(name, 'Complete', 'ok');
+    const par = PARALLEL.includes(name);
+    if (job.status === 'fast_running' && (par ? have.has('filesystem') : !activeSeen)){
+      if (!par) activeSeen = true;
+      return setStage(name, 'Running', 'run');
+    }
     if (job.status === 'failed' && !activeSeen){ activeSeen = true; return setStage(name, 'Failed', 'bad'); }
-    if (job.status === 'fast_running' && !activeSeen){ activeSeen = true; return setStage(name, 'Running', 'run'); }
     if (job.status === 'queued' && !activeSeen){ activeSeen = true; return setStage(name, 'Queued', 'wait'); }
     setStage(name, 'Waiting', 'wait');
   });
@@ -160,8 +175,8 @@ function render(d){
   const sha = job.firmware_sha256 ? '  ·  sha256 ' + job.firmware_sha256.slice(0, 12) : '';
   $('fw-path').textContent = job.firmware_filename + sha;
   renderStages(job, d.findings);
-  current = d; $('export-btn').disabled = false;
-  renderSummary(d); renderRaw(d);
+  current = d; $('export-btn').disabled = false; $('sbom-btn').disabled = !agentData(d.findings, 'cve');
+  renderSummary(d); renderRaw(d); renderServices(d); renderHardening(d);
 
   $('error-box').hidden = job.status !== 'failed';
   $('error-text').textContent = job.error || '';
@@ -258,6 +273,46 @@ $('export-btn').addEventListener('click', () => {
 window.addEventListener('hashchange', () => {
   const id = location.hash.slice(1);
   if (UUID.test(id)) poll(id);
+});
+
+function renderServices(d){
+  const s = agentData(d.findings, 'services'), el = $('services');
+  if (s === null) { el.innerHTML = WAITING; return; }
+  if (s.error) { el.innerHTML = '<div class="empty">Agent error: ' + esc(s.error) + '</div>'; return; }
+  const label = {configured: ['starts at boot', 'red'], weak: ['possible', 'amber'],
+                 disabled: ['disabled in config', 'blue'], none: ['not confirmed', 'dim']};
+  const rows = (s.services || []).map(v => {
+    const l = label[v.startup_evidence] || ['unknown', 'dim'];
+    const where = (v.evidence && v.evidence[0]) ? v.evidence[0].file : ((v.binary_paths || [])[0] || '');
+    const port = v.port ? ' · port ' + esc(v.port) + (v.port_source === 'default' ? ' (default)' : '') : '';
+    return '<div class="row"><span class="path mono">' + esc(v.service) + port + '</span><span class="ctx mono">' +
+      '<span class="pill ' + l[1] + '">' + l[0] + '</span>' + esc(where) + '</span></div>';
+  });
+  const note = (s.startup_files_checked || []).length ? '' :
+    '<div class="empty" style="margin-top:8px">No startup scripts found in this image. "Not confirmed" means no evidence, not that the service is off.</div>';
+  el.innerHTML = (rows.length ? rows.join('') : '<div class="empty">No known network services found</div>') + note;
+}
+
+function renderHardening(d){
+  const h = agentData(d.findings, 'hardening'), el = $('hardening');
+  if (h === null) { el.innerHTML = WAITING; return; }
+  if (h.error) { el.innerHTML = '<div class="empty">Agent error: ' + esc(h.error) + '</div>'; return; }
+  const s = h.summary || {}, n = s.executables || 0;
+  if (!n) { el.innerHTML = '<div class="empty">No ELF executables found</div>'; return; }
+  const bars = [['Stack canary', n - s.no_canary], ['NX (non-executable stack)', n - s.no_nx],
+                ['PIE (randomized load address)', n - s.no_pie], ['Full RELRO', s.relro_full]];
+  const arch = Object.entries(s.architectures || {}).map(e => e[0] + ': ' + e[1]).join(', ');
+  el.innerHTML = bars.map(b => {
+    const pct = Math.round(b[1] / n * 100);
+    const color = pct >= 80 ? 'var(--green)' : pct >= 30 ? 'var(--amber)' : 'var(--red)';
+    return '<div style="margin-bottom:12px"><div class="row" style="border:none;padding:0 0 4px"><span>' + b[0] +
+      '</span><span class="mono">' + b[1] + ' of ' + n + ' enabled</span></div>' +
+      '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div></div>';
+  }).join('') + '<div class="empty">' + esc(arch) + ' · ' + (s.shared_objects || 0) + ' shared libraries not scored · NX is judged from the PT_GNU_STACK marker only</div>';
+}
+
+$('sbom-btn').addEventListener('click', () => {
+  if (current) window.location.href = '/jobs/' + current.job.id + '/sbom';
 });
 
 function showMessage(msg){

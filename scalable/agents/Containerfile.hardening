@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+RUN pip install --no-cache-dir "mcp>=2,<3" "pyelftools>=0.30" \
+    && useradd -m -u 10001 agent
+WORKDIR /app
+COPY hardening_agent.py .
+USER agent
+EXPOSE 8104
+CMD ["python", "hardening_agent.py"]

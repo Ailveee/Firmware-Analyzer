@@ -13,12 +13,13 @@ BASE = os.environ.get("API_URL", "http://localhost:8000")
 def api_key() -> str:
     if os.environ.get("API_KEY"):
         return os.environ["API_KEY"]
+    key = ""
     env = pathlib.Path(".env")
     if env.exists():
         for line in env.read_text().splitlines():
             if line.startswith("API_KEY="):
-                return line.split("=", 1)[1].strip()
-    return ""
+                key = line.split("=", 1)[1].strip()   # the last one wins, like docker compose
+    return key
 
 
 headers = {"Authorization": f"Bearer {api_key()}"} if api_key() else {}
@@ -58,6 +59,8 @@ checks = [
     ("hardened binary scored as hardened", hs.get("executables") == 1 and hs.get("no_canary") == 0 and hs.get("relro_full") == 1),
     ("high chain cites startup evidence", any(c["severity"] == "high" and "Startup evidence" in c["statement"] for c in chains)),
     ("no hardening chain for a hardened image", not any("hardening" in c["statement"].lower() for c in chains)),
+    ("every chain carries evidence", bool(chains) and all(c.get("evidence") for c in chains)),
+    ("startup evidence cites the init script", any("etc/init.d/rcS" in e["text"] for c in chains for e in (c.get("evidence") or []))),
 ]
 failed = 0
 for name, ok in checks:

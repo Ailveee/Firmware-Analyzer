@@ -3,329 +3,336 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Firmware Analyzer</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>try{var t=localStorage.getItem('fwtheme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <style>
 :root{
-  --bg:#0F1319; --surface:#171D26; --surface2:#1D2430; --border:#2A323D;
-  --text:#E8ECF1; --text-dim:#8B96A5; --teal:#4FD1C5; --red:#F2545B;
-  --amber:#F2A93C; --blue:#5B9DF2; --green:#5FD68A;
-  color-scheme: dark;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --r:14px;
+  --bg:#F4F6FA;--surface:#FFFFFF;--surface2:#EEF2F8;--border:#E0E6EF;--text:#141A25;--dim:#5A6577;
+  --accent:#0B7F74;--accent2:#2F6FD8;--on-accent:#FFFFFF;
+  --red:#D12F3A;--amber:#A35F00;--blue:#2F6FD8;--green:#17884F;
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.06);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15;--surface:#141A23;--surface2:#1A222D;--border:#252F3D;--text:#E7ECF3;--dim:#97A3B5;
+    --accent:#4FD1C5;--accent2:#6AA6FF;--on-accent:#04201D;
+    --red:#FF6B73;--amber:#F5B74A;--blue:#6AA6FF;--green:#5FD68A;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15;--surface:#141A23;--surface2:#1A222D;--border:#252F3D;--text:#E7ECF3;--dim:#97A3B5;
+  --accent:#4FD1C5;--accent2:#6AA6FF;--on-accent:#04201D;
+  --red:#FF6B73;--amber:#F5B74A;--blue:#6AA6FF;--green:#5FD68A;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+  color-scheme:dark;
 }
 *{box-sizing:border-box}
-body{margin:0; background:var(--bg); color:var(--text);
-  font-family:'IBM Plex Sans',system-ui,-apple-system,sans-serif; font-size:16px; line-height:1.6}
-.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
-.wrap{max-width:760px; margin:0 auto; padding:32px 20px 64px}
-header{display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:28px}
-h1{font-size:19px; font-weight:600; margin:0 0 4px}
-.fw-path{font-size:13px; color:var(--text-dim); word-break:break-all}
-.upload-btn{font-size:13px; color:var(--text-dim); background:var(--surface);
-  border:1px solid var(--border); border-radius:6px; padding:7px 12px; cursor:pointer; white-space:nowrap}
-.upload-btn:hover:not(:disabled){border-color:var(--teal); color:var(--teal)}
-.upload-btn:disabled{opacity:.5; cursor:wait}
-.upload-btn:focus-visible{outline:2px solid var(--teal); outline-offset:2px}
-.pipeline{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:28px}
-.stage{flex:1; min-width:130px; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px 14px}
-.stage .label{font-size:12px; color:var(--text-dim); margin-bottom:2px}
-.stage .status{font-size:14px; font-weight:500}
-.ok{color:var(--green)} .run{color:var(--amber)} .bad{color:var(--red)} .wait{color:var(--text-dim)}
-.chain{background:var(--surface2); border:1px solid var(--teal); border-radius:10px; padding:18px 20px; margin-bottom:28px}
-.chain h2{font-size:14px; color:var(--teal); margin:0 0 12px; font-weight:600}
-.chain ol{margin:0; padding-left:20px}
-.chain li{margin-bottom:10px; font-size:14.5px}
-.chain li:last-child{margin-bottom:0}
-.errbox{border-color:var(--red)} .errbox h2{color:var(--red)}
-section{margin-bottom:26px}
-section h2{font-size:14px; color:var(--text-dim); font-weight:500; margin:0 0 10px}
-.row{display:flex; justify-content:space-between; gap:12px; padding:10px 0;
-  border-bottom:1px solid var(--border); font-size:13.5px}
-.row:last-child{border-bottom:none}
-.row .path{color:var(--text); word-break:break-all}
-.row .ctx{color:var(--text-dim); text-align:right; max-width:50%; word-break:break-all}
-.badge{display:inline-block; font-size:11px; padding:2px 7px; border-radius:4px; font-weight:500;
-  background:rgba(242,84,91,.15); color:var(--red)}
-.cve-card{background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:10px}
-.cve-top{display:flex; justify-content:space-between; align-items:center; margin-bottom:8px}
-.cve-id{font-size:14px; font-weight:500}
-.cvss{font-size:12px; padding:2px 8px; border-radius:4px; font-weight:600}
-.cve-summary{font-size:13px; color:var(--text-dim); line-height:1.5}
-.bar-track{height:4px; background:var(--border); border-radius:2px; margin-top:10px; overflow:hidden}
-.bar-fill{height:100%; border-radius:2px}
-.empty{color:var(--text-dim); font-size:13.5px; font-style:italic}
-.comp{font-size:13px; color:var(--text-dim); margin-bottom:8px}
-.sev{display:inline-block; font-size:11px; padding:1px 7px; border-radius:4px; margin-right:8px; font-weight:600; text-transform:uppercase}
-.sev.high{background:rgba(242,84,91,.15); color:var(--red)}
-.sev.medium{background:rgba(242,169,60,.15); color:var(--amber)}
-.sev.low{background:rgba(91,157,242,.15); color:var(--blue)}
-.summary{display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-bottom:28px}
-.summary:empty{display:none}
-.tile{background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px 12px}
-.tile .n{font-size:20px; font-weight:600; line-height:1.2}
-.tile .t{font-size:12px; color:var(--text-dim)}
-.hdr-actions{display:flex; gap:8px}
-details{background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px 14px; margin-bottom:8px}
-details summary{cursor:pointer; font-size:13.5px}
-details pre{margin:10px 0 0; font-size:12px; color:var(--text-dim); white-space:pre-wrap; word-break:break-all; max-height:320px; overflow:auto}
-.cve-id a{color:var(--text); text-decoration:none; border-bottom:1px dotted var(--text-dim)}
-.cve-id a:hover{color:var(--teal)}
-.hist a{display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px solid var(--border); font-size:13.5px; color:var(--text); text-decoration:none}
-.hist a:hover{color:var(--teal)}
-.hist a:last-child{border-bottom:none}
-.pill{display:inline-block; font-size:11px; padding:1px 7px; border-radius:4px; font-weight:500; margin-right:6px}
-.pill.red{background:rgba(242,84,91,.15); color:var(--red)}
-.pill.amber{background:rgba(242,169,60,.15); color:var(--amber)}
-.pill.blue{background:rgba(91,157,242,.15); color:var(--blue)}
-.pill.dim{background:var(--border); color:var(--text-dim)}
-#file-input{display:none}
+[hidden]{display:none !important}
+html{scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 var(--font);-webkit-font-smoothing:antialiased;
+  padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+.mono{font-family:var(--mono)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--surface);padding:8px 12px;border-radius:8px;z-index:100}
+.skip:focus{left:8px}
+
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 20px;background:color-mix(in srgb,var(--bg) 82%,transparent);
+  backdrop-filter:saturate(1.4) blur(12px);-webkit-backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));position:relative;flex:none}
+.logo::after{content:"";position:absolute;inset:7px;border:2px solid rgba(255,255,255,.92);border-radius:3px}
+.brand-name{font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.brand-sub{color:var(--dim);font-size:12.5px;white-space:nowrap}
+.actions{display:flex;align-items:center;gap:8px}
+.btn{font:inherit;font-size:13.5px;font-weight:500;border-radius:10px;padding:8px 14px;border:1px solid var(--border);
+  background:var(--surface);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;gap:8px;
+  transition:border-color .15s,transform .05s;list-style:none}
+.btn:hover:not(:disabled){border-color:var(--accent)}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border-color:transparent;color:var(--on-accent)}
+.btn.primary:hover:not(:disabled){filter:brightness(1.07)}
+.icon-btn{font:inherit;width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:var(--surface);
+  color:var(--text);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.icon-btn:hover{border-color:var(--accent)}
+.menu-btn{display:none}
+details.menu{position:relative}
+details.menu>summary::-webkit-details-marker{display:none}
+.menu-list{position:absolute;right:0;top:calc(100% + 6px);min-width:220px;background:var(--surface);border:1px solid var(--border);
+  border-radius:12px;box-shadow:var(--shadow);padding:6px;z-index:30;display:flex;flex-direction:column}
+.menu-list button{font:inherit;font-size:13.5px;text-align:left;background:none;border:0;color:var(--text);padding:9px 10px;border-radius:8px;cursor:pointer}
+.menu-list button:hover:not(:disabled){background:var(--surface2)}
+.menu-list button:disabled{opacity:.45;cursor:not-allowed}
+
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr);gap:24px;max-width:1320px;margin:0 auto;padding:24px 20px 80px;align-items:start}
+.sidebar{position:sticky;top:76px;max-height:calc(100vh - 100px);overflow:auto;background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r);padding:14px;box-shadow:var(--shadow)}
+.sidebar h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:2px 4px 10px;font-weight:600}
+.hist-item{display:block;padding:10px;border-radius:10px;text-decoration:none;color:var(--text);border:1px solid transparent}
+.hist-item:hover{background:var(--surface2)}
+.hist-item.active{background:var(--surface2);border-color:var(--border)}
+.hist-name{display:block;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist-sub{display:flex;gap:8px;align-items:center;margin-top:4px;font-size:12px;color:var(--dim);flex-wrap:wrap}
+@media (max-width:980px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .sidebar{display:none;position:fixed;left:12px;right:12px;top:64px;z-index:25;max-height:70vh}
+  body.show-history .sidebar{display:block}
+  .menu-btn{display:inline-flex}
+  .brand-sub{display:none}
+}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow)}
+.job-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:20px 22px;margin-bottom:16px}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:600}
+#job-name{font-size:20px;margin:4px 0;letter-spacing:-.01em;word-break:break-all;font-weight:600}
+.meta{color:var(--dim);font-size:13px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;
+  color:var(--c,var(--dim));background:color-mix(in srgb,var(--c,var(--dim)) 14%,transparent);white-space:nowrap}
+.alert{border:1px solid var(--red);background:color-mix(in srgb,var(--red) 8%,var(--surface));border-radius:var(--r);padding:14px 18px;margin-bottom:16px}
+.alert strong{color:var(--red)}
+
+.stepper{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.step{display:flex;gap:10px;align-items:center;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--border);flex:none}
+.step.ok .dot{background:var(--green)}
+.step.run .dot{background:var(--amber);animation:pulse 1.2s infinite}
+.step.bad .dot{background:var(--red)}
+.step-name{font-size:13px;font-weight:600}
+.step-state{font-size:12px;color:var(--dim)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--amber) 55%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+@media (max-width:760px){.stepper{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:22px}
+.kpi{font:inherit;text-align:left;cursor:pointer;color:var(--text);background:var(--surface);border:1px solid var(--border);
+  border-radius:12px;padding:14px 16px;transition:border-color .15s}
+.kpi:hover{border-color:var(--accent)}
+.kpi .n{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.15;color:var(--c,var(--text))}
+.kpi .t{font-size:12.5px;color:var(--dim)}
+
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--border);margin-bottom:18px;scrollbar-width:thin}
+.tabs button{font:inherit;font-size:14px;font-weight:500;color:var(--dim);background:none;border:0;border-bottom:2px solid transparent;
+  padding:10px 14px;cursor:pointer;white-space:nowrap;display:flex;gap:8px;align-items:center}
+.tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent)}
+.count{font-size:11.5px;color:var(--dim);background:var(--surface2);border-radius:999px;padding:0 8px;min-width:22px;text-align:center}
+.count:empty{display:none}
+.panel.is-hidden{display:none}
+
+.note{font-size:13px;color:var(--dim);background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:14px}
+.empty{color:var(--dim);font-size:13.5px;padding:10px 2px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chip{font:inherit;font-size:13px;border:1px solid var(--border);background:var(--surface);color:var(--dim);border-radius:999px;padding:5px 12px;cursor:pointer}
+.chip[aria-pressed="true"]{color:var(--text);border-color:var(--accent);background:var(--surface2)}
+.chain-card{background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--c);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.chain-card p{margin:8px 0 0}
+details.evidence{margin-top:10px;font-size:13px}
+details.evidence>summary{cursor:pointer;color:var(--dim)}
+details.evidence ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.src{display:inline-block;font-family:var(--mono);font-size:11px;color:var(--dim);background:var(--surface2);border-radius:6px;padding:1px 7px;margin-right:8px}
+
+.comp{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:22px 0 10px}
+.comp h3{margin:0;font-size:16px}
+.sub{color:var(--dim);font-size:12.5px}
+.cve{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.cve-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.cve-id{font-weight:600;font-size:14px}
+.cve-id a{color:var(--text);text-decoration:none;border-bottom:1px dotted var(--dim)}
+.cve-id a:hover{color:var(--accent)}
+.cve-summary{font-size:13px;color:var(--dim);margin-top:6px}
+.bar{height:5px;background:var(--surface2);border-radius:3px;overflow:hidden;margin-top:10px}
+.bar>i{display:block;height:100%;border-radius:3px;background:var(--c)}
+
+.svc{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin-bottom:10px}
+.svc-top{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.svc-name{font-weight:600}
+.svc-body h4{margin:12px 0 6px;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.svc-body ul{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:12.5px}
+.svc-body code{word-break:break-all;color:var(--dim)}
+
+.hbar{margin-bottom:16px}
+.hbar-top{display:flex;justify-content:space-between;font-size:13.5px;margin-bottom:6px}
+.table{width:100%;border-collapse:collapse;font-size:12.5px}
+.table th,.table td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--border)}
+.table th{color:var(--dim);font-weight:600;position:sticky;top:0;background:var(--surface)}
+.scroll{max-height:380px;overflow:auto;border:1px solid var(--border);border-radius:10px;margin-top:10px}
+.ok{color:var(--green)}
+.bad{color:var(--red)}
+.fine{font-size:12.5px;color:var(--dim);margin-top:12px}
+.fine li{margin-bottom:4px}
+
+.group{margin-bottom:26px}
+.group h3{font-size:15px;margin:0 0 4px;display:flex;gap:10px;align-items:center}
+.hint{margin:0 0 8px;font-size:13px;color:var(--dim)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);font-size:13.5px}
+.row:last-child{border-bottom:0}
+.row .path{word-break:break-all}
+.row .ctx{color:var(--dim);text-align:right;max-width:55%;word-break:break-all}
+
+details.raw{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:8px}
+details.raw summary{cursor:pointer;font-size:13.5px}
+details.raw pre{margin:10px 0 0;font-size:12px;color:var(--dim);white-space:pre-wrap;word-break:break-all;max-height:340px;overflow:auto}
+
+.empty-state{padding:56px 24px;text-align:center;border-style:dashed}
+.empty-state h2{margin:0 0 8px;font-size:22px;letter-spacing:-.01em}
+.empty-state p{color:var(--dim);max-width:560px;margin:0 auto 20px}
+.empty-state .fine{margin-top:18px}
+
+#toasts{position:fixed;right:16px;bottom:16px;display:grid;gap:8px;z-index:50;max-width:min(420px,calc(100vw - 32px))}
+.toast{background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:10px;padding:10px 14px;box-shadow:var(--shadow);font-size:13.5px}
+.toast.error{border-left-color:var(--red)}
+.toast.ok{border-left-color:var(--green)}
+#overlay{position:fixed;inset:12px;z-index:60;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(6px);
+  display:grid;place-items:center;font-size:20px;font-weight:600;border:3px dashed var(--accent);border-radius:20px}
+
+.print-only{display:none}
+@media print{
+  :root,:root[data-theme="dark"]{--bg:#fff;--surface:#fff;--surface2:#f3f4f6;--border:#d1d5db;--text:#111;--dim:#4b5563;--shadow:none;
+    --red:#b91c1c;--amber:#92400e;--blue:#1d4ed8;--green:#166534;--accent:#0f766e}
+  body{background:#fff}
+  .topbar,.sidebar,.tabs,#toasts,#overlay,.chips,.menu-btn,.skip{display:none !important}
+  .layout{display:block;padding:0;max-width:none}
+  .panel,.panel.is-hidden{display:block !important;margin-bottom:22px}
+  #panel-raw{display:none !important}
+  .print-only{display:block;margin-bottom:12px}
+  .card,.kpi{box-shadow:none}
+  .chain-card,.cve,.svc{break-inside:avoid}
+  .kpi{cursor:default}
+}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div>
-      <h1>Firmware analyzer</h1>
-      <div class="fw-path mono" id="fw-path">Upload a firmware image to start an analysis</div>
-    </div>
-    <div class="hdr-actions"><button class="upload-btn" id="sbom-btn" disabled>Export SBOM</button><button class="upload-btn" id="export-btn" disabled>Export JSON</button><button class="upload-btn" id="upload-btn">Analyze firmware</button></div>
-    <input type="file" id="file-input">
-  </header>
+<a class="skip" href="#main">Skip to content</a>
+<noscript><div class="note" style="margin:16px">This dashboard needs JavaScript.</div></noscript>
 
-  <div class="chain errbox" id="error-box" hidden>
-    <h2>Analysis problem</h2>
-    <div id="error-text"></div>
+<header class="topbar">
+  <div class="brand">
+    <button class="icon-btn menu-btn" id="menu-btn" aria-label="Toggle analysis history">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <span class="logo" aria-hidden="true"></span>
+    <span class="brand-name">Firmware Analyzer</span>
+    <span class="brand-sub">small agents, auditable findings</span>
   </div>
-
-  <div class="summary" id="summary"></div>
-
-  <div class="pipeline">
-    <div class="stage"><div class="label">1 · Extraction</div><div class="status wait" id="st-extraction">Idle</div></div>
-    <div class="stage"><div class="label">2 · Filesystem</div><div class="status wait" id="st-filesystem">Idle</div></div>
-    <div class="stage"><div class="label">3 · Boot services</div><div class="status wait" id="st-services">Idle</div></div>
-    <div class="stage"><div class="label">4 · Hardening</div><div class="status wait" id="st-hardening">Idle</div></div>
-    <div class="stage"><div class="label">5 · CVE match</div><div class="status wait" id="st-cve">Idle</div></div>
+  <div class="actions">
+    <details class="menu" id="export-menu">
+      <summary class="btn">Export</summary>
+      <div class="menu-list">
+        <button id="export-json" disabled>JSON report</button>
+        <button id="export-sbom" disabled>SBOM (CycloneDX)</button>
+        <button id="export-print" disabled>Print / save as PDF</button>
+      </div>
+    </details>
+    <button class="icon-btn" id="theme-btn" aria-label="Toggle light and dark theme">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
+    </button>
+    <button class="btn primary" id="upload-btn">Analyze firmware</button>
+    <input type="file" id="file-input" hidden>
   </div>
+</header>
 
-  <div class="chain">
-    <h2>Exploit chain analysis</h2>
-    <ol id="chain-list"><li class="empty">No analysis yet</li></ol>
-  </div>
+<div class="layout">
+  <aside class="sidebar" id="sidebar">
+    <h2>Recent analyses</h2>
+    <div id="history"></div>
+  </aside>
 
-  <section><h2>Debug services</h2><div id="debug-services"></div></section>
-  <section>
-    <h2>Credential-pattern hits <span style="font-weight:400">— flagged for manual review, not confirmed secrets</span></h2>
-    <div id="creds"></div>
-  </section>
-  <section><h2>Private keys found <span style="font-weight:400">— in text files</span></h2><div id="keys"></div></section>
-  <section><h2>Strings inside compiled binaries <span style="font-weight:400">— usually prompts, format strings or key-parsing code, not secrets</span></h2><div id="binstrings"></div></section>
-  <section><h2>Boot services <span style="font-weight:400">— present in the image, with evidence they start at boot</span></h2><div id="services"></div></section>
-  <section><h2>Binary hardening <span style="font-weight:400">— share of executables with each mitigation</span></h2><div id="hardening"></div></section>
-  <section><h2>Software versions &amp; CVE matches <span style="font-weight:400">— indicative, not confirmed exploitable</span></h2><div id="cves"></div></section>
-  <section><h2>Raw agent output <span style="font-weight:400">— what each agent actually returned</span></h2>
-    <div id="raw"><div class="empty">Raw agent output appears here as stages finish</div></div></section>
-  <section><h2>Recent analyses</h2><div class="hist" id="history"></div></section>
+  <main id="main">
+    <section id="empty" class="card empty-state">
+      <h2>Analyze a firmware image</h2>
+      <p>Drop a router, camera or IoT firmware image anywhere on this page, or choose a file. Five small agents extract it, scan the filesystem, check boot services and binary hardening, and match embedded components against NVD.</p>
+      <button class="btn primary" id="empty-upload">Choose firmware file</button>
+      <p class="fine">Analysis runs in your own containers. The only outbound request is the CVE lookup to the NVD API.</p>
+    </section>
+
+    <section id="job" hidden>
+      <div class="print-only"><h1>Firmware analysis report</h1><div id="print-meta" class="meta"></div></div>
+      <div class="job-head card">
+        <div>
+          <div class="eyebrow">Analysis</div>
+          <h1 id="job-name" class="mono"></h1>
+          <div id="job-meta" class="meta"></div>
+        </div>
+        <div id="job-status"></div>
+      </div>
+      <div id="job-error" class="alert" hidden><strong>Analysis problem</strong><div id="job-error-text"></div></div>
+      <div id="stepper" class="stepper" aria-live="polite"></div>
+      <div id="kpis" class="kpis"></div>
+
+      <div class="tabs" id="tabs" role="tablist" aria-label="Findings">
+        <button role="tab" id="tab-chains" aria-controls="panel-chains" aria-selected="true" data-tab="chains">Exploit chains <span class="count" id="cnt-chains"></span></button>
+        <button role="tab" id="tab-cves" aria-controls="panel-cves" aria-selected="false" tabindex="-1" data-tab="cves">Components &amp; CVEs <span class="count" id="cnt-cves"></span></button>
+        <button role="tab" id="tab-services" aria-controls="panel-services" aria-selected="false" tabindex="-1" data-tab="services">Boot services <span class="count" id="cnt-services"></span></button>
+        <button role="tab" id="tab-hardening" aria-controls="panel-hardening" aria-selected="false" tabindex="-1" data-tab="hardening">Hardening <span class="count" id="cnt-hardening"></span></button>
+        <button role="tab" id="tab-secrets" aria-controls="panel-secrets" aria-selected="false" tabindex="-1" data-tab="secrets">Secrets &amp; exposures <span class="count" id="cnt-secrets"></span></button>
+        <button role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1" data-tab="raw">Raw output <span class="count" id="cnt-raw"></span></button>
+      </div>
+      <div class="panel" id="panel-chains" role="tabpanel" aria-labelledby="tab-chains" tabindex="0"></div>
+      <div class="panel is-hidden" id="panel-cves" role="tabpanel" aria-labelledby="tab-cves" tabindex="0"></div>
+      <div class="panel is-hidden" id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0"></div>
+      <div class="panel is-hidden" id="panel-hardening" role="tabpanel" aria-labelledby="tab-hardening" tabindex="0"></div>
+      <div class="panel is-hidden" id="panel-secrets" role="tabpanel" aria-labelledby="tab-secrets" tabindex="0"></div>
+      <div class="panel is-hidden" id="panel-raw" role="tabpanel" aria-labelledby="tab-raw" tabindex="0"></div>
+    </section>
+  </main>
 </div>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+<div id="overlay" hidden>Drop the firmware image to analyze it</div>
 
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
-  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STAGES = ['extraction', 'filesystem', 'services', 'hardening', 'cve'];
 const PARALLEL = ['services', 'hardening', 'cve'];
-const WAITING = '<div class="empty">Waiting for this stage…</div>';
-let timer = null;
+const STAGE_LABEL = {extraction: 'Extraction', filesystem: 'Filesystem scan', services: 'Boot services', hardening: 'Hardening', cve: 'CVE matching'};
+const PANELS = ['chains', 'cves', 'services', 'hardening', 'secrets', 'raw'];
+const SEV_COLOR = {high: 'red', medium: 'amber', low: 'blue'};
+const FINISHED = ['fast_done', 'done'];
+const STATUS = {queued: ['Queued', 'dim'], fast_running: ['Analyzing', 'amber'], fast_done: ['Complete', 'green'],
+  done: ['Complete', 'green'], failed: ['Failed', 'red'], deep_queued: ['Deep queued', 'dim'], deep_running: ['Deep running', 'amber']};
+const SVC_STATUS = {configured: ['Starts at boot', 'red'], weak: ['Possible', 'amber'], disabled: ['Disabled in config', 'blue'], none: ['Not confirmed', 'dim']};
 
-const agentData = (findings, name) => (findings.find(f => f.agent === name) || {}).data || null;
-const cvssColor = s => s >= 7 ? 'var(--red)' : s >= 4 ? 'var(--amber)' : 'var(--blue)';
+let current = null, timer = null, activeTab = 'chains', chainFilter = 'all', rawKey = '', lastKey = '';
 
-function setStage(name, text, cls){
-  const el = $('st-' + name);
-  el.textContent = text;
-  el.className = 'status ' + cls;
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v){ try { localStorage.setItem(k, v); } catch (e) {} },
+};
+const pill = (text, color) => '<span class="pill" style="--c:var(--' + color + ')">' + esc(text) + '</span>';
+const pt = t => '<h2 class="print-only">' + t + '</h2>';
+const agent = (d, name) => (d.findings.find(f => f.agent === name) || {}).data || null;
+const pending = d => '<div class="empty">' + (FINISHED.includes(d.job.status)
+  ? 'Not available for this analysis (it ran before this stage existed).'
+  : d.job.status === 'failed' ? 'This stage did not run.' : 'Waiting for this stage…') + '</div>';
+const mark = v => v ? '<span class="ok">✓ yes</span>' : '<span class="bad">✗ no</span>';
+const row = (path, ctx) => '<div class="row"><span class="path mono">' + esc(path) + '</span><span class="ctx mono">' + esc(ctx) + '</span></div>';
+const setCount = (id, n) => { $('cnt-' + id).textContent = n == null ? '' : n; };
+
+function toast(msg, kind){
+  const el = document.createElement('div');
+  el.className = 'toast ' + (kind || '');
+  el.textContent = msg;
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 6000);
 }
-
-function renderStages(job, findings){
-  const have = new Set(findings.map(f => f.agent));
-  const bad = new Set(findings.filter(f => f.data && f.data.error).map(f => f.agent));
-  let activeSeen = false;
-  STAGES.forEach(name => {
-    if (have.has(name)) return bad.has(name) ? setStage(name, 'Error', 'bad') : setStage(name, 'Complete', 'ok');
-    const par = PARALLEL.includes(name);
-    if (job.status === 'fast_running' && (par ? have.has('filesystem') : !activeSeen)){
-      if (!par) activeSeen = true;
-      return setStage(name, 'Running', 'run');
-    }
-    if (job.status === 'failed' && !activeSeen){ activeSeen = true; return setStage(name, 'Failed', 'bad'); }
-    if (job.status === 'queued' && !activeSeen){ activeSeen = true; return setStage(name, 'Queued', 'wait'); }
-    setStage(name, 'Waiting', 'wait');
-  });
+function fmtTime(iso){ try { return new Date(iso).toLocaleString(); } catch (e) { return ''; } }
+function fmtDuration(a, b){
+  if (!a || !b) return '';
+  const s = Math.max(0, Math.round((new Date(b) - new Date(a)) / 1000));
+  return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's';
 }
-
-function section(el, data, items, rowFn, pending){
-  if (data === null) { el.innerHTML = pending || WAITING; return; }
-  el.innerHTML = items.length ? items.map(rowFn).join('') : '<div class="empty">None found</div>';
-}
-
-function render(d){
-  const job = d.job, fs = agentData(d.findings, 'filesystem'), cve = agentData(d.findings, 'cve');
-  const sha = job.firmware_sha256 ? '  ·  sha256 ' + job.firmware_sha256.slice(0, 12) : '';
-  $('fw-path').textContent = job.firmware_filename + sha;
-  renderStages(job, d.findings);
-  current = d; $('export-btn').disabled = false; $('sbom-btn').disabled = !agentData(d.findings, 'cve');
-  renderSummary(d); renderRaw(d); renderServices(d); renderHardening(d); renderBinaryStrings(fs);
-
-  $('error-box').hidden = job.status !== 'failed';
-  $('error-text').textContent = job.error || '';
-
-  const chains = d.exploit_chains;
-  $('chain-list').innerHTML = chains.length
-    ? chains.map(c => '<li>' + (c.severity ? '<span class="sev ' + esc(c.severity) + '">' + esc(c.severity) + '</span>' : '') + esc(c.statement) + '</li>').join('')
-    : '<li class="empty">' + (job.status === 'failed' ? 'No chain: analysis did not finish' : 'Chain is built once all stages finish…') + '</li>';
-
-  section($('debug-services'), fs, (fs || {}).debug_services || [],
-    s => '<div class="row"><span class="path mono">' + esc(s) + '</span><span class="badge">present</span></div>');
-  section($('creds'), fs, (fs || {}).hardcoded_creds || [],
-    c => '<div class="row"><span class="path mono">' + esc(c.file) + '</span><span class="ctx mono">' + esc(c.match_context) + '</span></div>');
-  section($('keys'), fs, (fs || {}).private_keys_found || [],
-    k => '<div class="row"><span class="path mono">' + esc(k) + '</span></div>');
-
-  const matches = cve ? (cve.cve_matches || []) : null;
-  if (matches === null) { $('cves').innerHTML = WAITING; return; }
-  $('cves').innerHTML = matches.length ? matches.map(m => {
-    const head = '<div class="comp">' + esc(m.component) + ' <span class="mono">' + esc(m.version) + '</span>' + (m.total_matches ? ' · top ' + (m.candidate_cves || []).length + ' of ' + esc(m.total_matches) + ' matches, by CVSS' : '') + '</div>';
-    const list = m.candidate_cves || [];
-    if (!list.length) {
-      const why = m.error ? 'Lookup failed: ' + esc(m.error) : 'No candidate CVEs returned for this version';
-      return head + '<div class="empty" style="margin-bottom:14px">' + why + '</div>';
-    }
-    return head + list.map(cv => {
-      const score = cv.cvss || 0, color = cvssColor(score);
-      return '<div class="cve-card"><div class="cve-top"><span class="cve-id mono"><a href="https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(cv.id) + '" target="_blank" rel="noopener noreferrer">' + esc(cv.id) + '</a></span>' +
-        '<span class="cvss mono" style="background:' + color + '22;color:' + color + '">CVSS ' +
-        (cv.cvss != null ? Number(cv.cvss).toFixed(1) : '—') + '</span></div>' +
-        '<div class="cve-summary">' + esc(cv.summary) + '</div>' +
-        '<div class="bar-track"><div class="bar-fill" style="width:' + Math.min(100, score * 10) + '%;background:' + color + '"></div></div></div>';
-    }).join('');
-  }).join('') : '<div class="empty">No software versions identified</div>';
-}
-
-let current = null, rawKey = '';
-
-function renderSummary(d){
-  const fs = agentData(d.findings, 'filesystem'), cve = agentData(d.findings, 'cve');
-  const sev = {high: 0, medium: 0, low: 0};
-  d.exploit_chains.forEach(c => { if (c.severity in sev) sev[c.severity]++; });
-  const n = (obj, key) => obj ? (obj[key] || []).length : '—';
-  const total = cve ? (cve.cve_matches || []).reduce((t, m) => t + (m.total_matches || (m.candidate_cves || []).length), 0) : '—';
-  const tiles = [
-    [sev.high, 'high-severity chains', 'var(--red)'],
-    [sev.medium, 'medium-severity chains', 'var(--amber)'],
-    [n(fs, 'hardcoded_creds'), 'credential hits', 'var(--text)'],
-    [n(fs, 'private_keys_found'), 'private keys', 'var(--text)'],
-    [n(fs, 'debug_services'), 'debug services', 'var(--text)'],
-    [total, 'CVE matches', 'var(--text)'],
-  ];
-  $('summary').innerHTML = tiles.map(t =>
-    '<div class="tile"><div class="n mono" style="color:' + t[2] + '">' + esc(t[0]) + '</div><div class="t">' + t[1] + '</div></div>').join('');
-}
-
-function renderRaw(d){
-  const key = d.job.id + ':' + d.findings.length;
-  if (key === rawKey) return;          // don't collapse panels the user has open
-  rawKey = key;
-  const ex = agentData(d.findings, 'extraction');
-  const blocks = [];
-  if (ex) {
-    blocks.push(['Extraction: binwalk signature scan', ex.signature_scan]);
-    blocks.push(['Extraction: stderr (symlinks neutralized, skipped files)', ex.extraction_stderr_tail]);
-  }
-  d.findings.filter(f => f.agent !== 'extraction')
-    .forEach(f => blocks.push([f.agent + ' agent: raw JSON', JSON.stringify(f.data, null, 2)]));
-  $('raw').innerHTML = blocks.length
-    ? blocks.map(b => '<details><summary>' + esc(b[0]) + '</summary><pre class="mono">' + esc(b[1]) + '</pre></details>').join('')
-    : '<div class="empty">Raw agent output appears here as stages finish</div>';
-}
-
-async function loadHistory(){
-  try {
-    const d = await (await apiFetch('/jobs')).json();
-    $('history').innerHTML = d.jobs.length ? d.jobs.map(j => {
-      const cls = j.status === 'failed' ? 'bad' : (j.status === 'fast_done' || j.status === 'done') ? 'ok' : 'run';
-      return '<a href="#' + esc(j.id) + '"><span class="mono">' + esc(j.firmware_filename) + ' · ' + esc((j.firmware_sha256 || '').slice(0, 8)) +
-        '</span><span class="mono ' + cls + '">' + esc(j.status) + ' · ' + esc(new Date(j.submitted_at).toLocaleString()) + '</span></a>';
-    }).join('') : '<div class="empty">No analyses yet</div>';
-  } catch (e) { /* history is a convenience; ignore failures */ }
-}
-
-$('export-btn').addEventListener('click', () => {
-  if (!current) return;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(current, null, 2)], {type: 'application/json'}));
-  a.download = 'report-' + current.job.id.slice(0, 8) + '.json';
-  a.click();
-  URL.revokeObjectURL(a.href);
-});
-
-window.addEventListener('hashchange', () => {
-  const id = location.hash.slice(1);
-  if (UUID.test(id)) poll(id);
-});
-
-function renderServices(d){
-  const s = agentData(d.findings, 'services'), el = $('services');
-  if (s === null) { el.innerHTML = WAITING; return; }
-  if (s.error) { el.innerHTML = '<div class="empty">Agent error: ' + esc(s.error) + '</div>'; return; }
-  const label = {configured: ['starts at boot', 'red'], weak: ['possible', 'amber'],
-                 disabled: ['disabled in config', 'blue'], none: ['not confirmed', 'dim']};
-  const rows = (s.services || []).map(v => {
-    const l = label[v.startup_evidence] || ['unknown', 'dim'];
-    const refs = v.referenced_by || [];
-    const where = (v.evidence && v.evidence[0]) ? v.evidence[0].file : refs.length ? 'referenced by ' + refs[0].file + (refs.length > 1 ? ' +' + (refs.length - 1) : '') : ((v.binary_paths || [])[0] || '');
-    const port = v.port ? ' · port ' + esc(v.port) + (v.port_source === 'default' ? ' (default)' : '') : '';
-    return '<div class="row"><span class="path mono">' + esc(v.service) + port + '</span><span class="ctx mono">' +
-      '<span class="pill ' + l[1] + '">' + l[0] + '</span>' + esc(where) + '</span></div>';
-  });
-  const note = (s.startup_files_checked || []).length ? '' :
-    '<div class="empty" style="margin-top:8px">No startup scripts found in this image. "Not confirmed" means no evidence, not that the service is off.</div>';
-  el.innerHTML = (rows.length ? rows.join('') : '<div class="empty">No known network services found</div>') + note;
-}
-
-function renderHardening(d){
-  const h = agentData(d.findings, 'hardening'), el = $('hardening');
-  if (h === null) { el.innerHTML = WAITING; return; }
-  if (h.error) { el.innerHTML = '<div class="empty">Agent error: ' + esc(h.error) + '</div>'; return; }
-  const s = h.summary || {}, n = s.executables || 0;
-  if (!n) { el.innerHTML = '<div class="empty">No ELF executables found</div>'; return; }
-  const bars = [['Stack canary', n - s.no_canary], ['NX (non-executable stack)', n - s.no_nx],
-                ['PIE (randomized load address)', n - s.no_pie], ['Full RELRO', s.relro_full]];
-  const arch = Object.entries(s.architectures || {}).map(e => e[0] + ': ' + e[1]).join(', ');
-  el.innerHTML = bars.map(b => {
-    const pct = Math.round(b[1] / n * 100);
-    const color = pct >= 80 ? 'var(--green)' : pct >= 30 ? 'var(--amber)' : 'var(--red)';
-    return '<div style="margin-bottom:12px"><div class="row" style="border:none;padding:0 0 4px"><span>' + b[0] +
-      '</span><span class="mono">' + b[1] + ' of ' + n + ' enabled</span></div>' +
-      '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div></div>';
-  }).join('') + '<div class="empty">' + esc(arch) + ' · ' + (s.shared_objects || 0) + ' shared libraries not scored · NX is judged from the PT_GNU_STACK marker only</div>';
-}
-
-$('sbom-btn').addEventListener('click', async () => {
-  if (!current) return;
-  const r = await apiFetch('/jobs/' + current.job.id + '/sbom');
-  if (!r.ok) return showMessage('SBOM not available (' + r.status + ')');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(await r.blob());
-  a.download = 'sbom-' + current.job.id.slice(0, 8) + '.cdx.json';
-  a.click();
-  URL.revokeObjectURL(a.href);
-});
 
 function getKey(){ try { return sessionStorage.getItem('fwkey') || ''; } catch (e) { return ''; } }
-
 async function apiFetch(url, opts = {}){
   const send = () => {
     const k = getKey();
@@ -343,21 +350,243 @@ async function apiFetch(url, opts = {}){
   return r;
 }
 
-function renderBinaryStrings(fs){
-  const el = $('binstrings');
-  if (fs === null) { el.innerHTML = WAITING; return; }
-  const rows = [].concat(
-    (fs.credential_strings_in_binaries || []).map(c => ['credential-like string', c.file, c.match_context]),
-    (fs.key_markers_in_binaries || []).map(k => ['key marker', k, 'PEM header string inside a compiled file'])
-  );
-  el.innerHTML = rows.length
-    ? rows.map(r => '<div class="row"><span class="path mono">' + esc(r[1]) + '</span><span class="ctx mono">' + esc(r[0]) + ': ' + esc(r[2]) + '</span></div>').join('')
-    : '<div class="empty">None found</div>';
+function setTab(name){
+  activeTab = name;
+  document.querySelectorAll('[role=tab]').forEach(b => {
+    const on = b.dataset.tab === name;
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
+  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('is-hidden', p.id !== 'panel-' + name));
 }
 
-function showMessage(msg){
-  $('error-box').hidden = false;
-  $('error-text').textContent = msg;
+function renderStages(job, findings){
+  const have = new Set(findings.map(f => f.agent));
+  const bad = new Set(findings.filter(f => f.data && f.data.error).map(f => f.agent));
+  const done = FINISHED.includes(job.status);
+  let activeSeen = false;
+  $('stepper').innerHTML = STAGES.map((name, i) => {
+    let st;
+    if (have.has(name)) st = bad.has(name) ? ['Error', 'bad'] : ['Complete', 'ok'];
+    else if (done) st = ['Not run', 'wait'];
+    else {
+      const par = PARALLEL.includes(name);
+      if (job.status === 'fast_running' && (par ? have.has('filesystem') : !activeSeen)) { if (!par) activeSeen = true; st = ['Running', 'run']; }
+      else if (job.status === 'failed' && !activeSeen) { activeSeen = true; st = ['Failed', 'bad']; }
+      else if (job.status === 'queued' && !activeSeen) { activeSeen = true; st = ['Queued', 'wait']; }
+      else st = ['Waiting', 'wait'];
+    }
+    return '<div class="step ' + st[1] + '"><span class="dot"></span><div><div class="step-name">' + (i + 1) + ' · ' +
+      STAGE_LABEL[name] + '</div><div class="step-state">' + st[0] + '</div></div></div>';
+  }).join('');
+}
+
+function renderKpis(d){
+  const finished = FINISHED.includes(d.job.status);
+  const sev = {high: 0, medium: 0, low: 0};
+  d.exploit_chains.forEach(c => { if (c.severity in sev) sev[c.severity]++; });
+  const cve = agent(d, 'cve'), sv = agent(d, 'services'), hd = agent(d, 'hardening');
+  const comps = cve ? Object.keys(cve.software_versions || {}).length : null;
+  const matches = cve ? (cve.cve_matches || []).reduce((t, m) => t + (Number(m.total_matches) || (m.candidate_cves || []).length), 0) : null;
+  const booted = sv && !sv.error ? (sv.services || []).filter(s => s.startup_evidence === 'configured').length : null;
+  const hs = hd && !hd.error ? hd.summary : null;
+  const tiles = [
+    [finished ? sev.high : null, 'High-severity chains', sev.high > 0 ? 'red' : null, 'chains'],
+    [finished ? sev.medium : null, 'Medium-severity chains', sev.medium > 0 ? 'amber' : null, 'chains'],
+    [comps, 'Components detected', null, 'cves'],
+    [matches, 'CVE range matches', null, 'cves'],
+    [booted, 'Services confirmed at boot', booted > 0 ? 'red' : null, 'services'],
+    [hs && hs.executables ? hs.no_canary + ' / ' + hs.executables : null, 'Executables without a canary', hs && hs.no_canary > 0 ? 'amber' : null, 'hardening'],
+  ];
+  $('kpis').innerHTML = tiles.map(t =>
+    '<button class="kpi" data-tab="' + t[3] + '"' + (t[2] ? ' style="--c:var(--' + t[2] + ')"' : '') + '><div class="n mono">' +
+    (t[0] == null ? '—' : esc(t[0])) + '</div><div class="t">' + t[1] + '</div></button>').join('');
+}
+
+function chainCard(c){
+  const col = SEV_COLOR[c.severity] || 'dim';
+  const ev = Array.isArray(c.evidence) ? c.evidence : [];
+  return '<div class="chain-card" style="--c:var(--' + col + ')">' + pill(c.severity || 'unrated', col) +
+    '<p>' + esc(c.statement) + '</p>' +
+    (ev.length ? '<details class="evidence"><summary>Evidence (' + ev.length + ')</summary><ul>' +
+      ev.map(e => '<li><span class="src">' + esc(e.source) + '</span>' + esc(e.text) + '</li>').join('') + '</ul></details>' : '') +
+    '</div>';
+}
+
+function renderChains(d){
+  const job = d.job, chains = d.exploit_chains;
+  const counts = {all: chains.length, high: 0, medium: 0, low: 0};
+  chains.forEach(c => { if (c.severity in counts) counts[c.severity]++; });
+  const chips = ['all', 'high', 'medium', 'low'].map(f =>
+    '<button class="chip" data-filter="' + f + '" aria-pressed="' + (chainFilter === f ? 'true' : 'false') + '">' +
+    (f === 'all' ? 'All' : f[0].toUpperCase() + f.slice(1)) + ' · ' + counts[f] + '</button>').join('');
+  const list = chains.filter(c => chainFilter === 'all' || c.severity === chainFilter);
+  const body = list.length ? list.map(chainCard).join('') : '<div class="empty">' +
+    (chains.length ? 'No chains at this severity.' : FINISHED.includes(job.status) ? 'No chains were generated.'
+      : job.status === 'failed' ? 'No chains: the analysis did not finish.' : 'Chains are built once all stages finish…') + '</div>';
+  $('panel-chains').innerHTML = pt('Exploit chains') +
+    '<div class="note">Chains are deterministic correlations of findings, not predictions. Expand “Evidence” to see exactly what each one rests on.</div>' +
+    (chains.length ? '<div class="chips">' + chips + '</div>' : '') + body;
+}
+
+function renderCves(d){
+  const el = $('panel-cves'), cve = agent(d, 'cve');
+  const title = pt('Components and CVE candidates');
+  if (!cve) { el.innerHTML = title + pending(d); return; }
+  const note = '<div class="note">Matches are NVD version-range candidates, not confirmed exploitability. Vendors often backport fixes without changing the version string.</div>';
+  const matches = cve.cve_matches || [];
+  if (!matches.length) { el.innerHTML = title + note + '<div class="empty">No known components detected.</div>'; return; }
+  el.innerHTML = title + note + matches.map(m => {
+    const list = m.candidate_cves || [];
+    const method = m.match_method === 'cpe' ? pill('CPE match', 'green') : m.match_method === 'keyword' ? pill('keyword match', 'amber') : '';
+    const total = m.total_matches ? 'top ' + list.length + ' of ' + esc(m.total_matches) + ' by CVSS' : '';
+    const where = m.found_in ? 'found in <span class="mono">' + esc(m.found_in) + '</span>' : '';
+    const head = '<div class="comp"><h3>' + esc(m.component) + ' <span class="mono">' + esc(m.version) + '</span></h3>' + method +
+      '<span class="sub">' + [total, where].filter(Boolean).join(' · ') + '</span></div>';
+    if (!list.length) return head + '<div class="empty">' + (m.error ? 'Lookup failed: ' + esc(m.error) : 'No candidate CVEs returned for this version.') + '</div>';
+    return head + list.map(cv => {
+      const score = Number(cv.cvss) || 0, col = score >= 7 ? 'red' : score >= 4 ? 'amber' : 'blue';
+      return '<div class="cve" style="--c:var(--' + col + ')"><div class="cve-top"><span class="cve-id mono">' +
+        '<a href="https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(cv.id) + '" target="_blank" rel="noopener noreferrer">' + esc(cv.id) + '</a></span>' +
+        pill('CVSS ' + (cv.cvss != null ? Number(cv.cvss).toFixed(1) : '—'), col) + '</div>' +
+        '<div class="cve-summary">' + esc(cv.summary) + '</div><div class="bar"><i style="width:' + Math.min(100, score * 10) + '%"></i></div></div>';
+    }).join('');
+  }).join('');
+}
+
+function svcCard(v){
+  const st = SVC_STATUS[v.startup_evidence] || ['Unknown', 'dim'];
+  const port = v.port ? pill('port ' + v.port + (v.port_source === 'default' ? ' (default)' : ''), 'dim') : '';
+  const dbg = v.debug ? pill('debug service', 'amber') : '';
+  const ev = (v.evidence || []).map(e => '<li><span class="src">' + esc(e.kind) + '</span><span class="mono">' + esc(e.file) +
+    (e.lineno ? ':' + esc(e.lineno) : '') + '</span>' + (e.line ? ' <code class="mono">' + esc(e.line) + '</code>' : '') + '</li>').join('');
+  const refs = (v.referenced_by || []).map(r => '<li><span class="src">' + esc(r.kind) + '</span><span class="mono">' + esc(r.file) + '</span></li>').join('');
+  const bins = (v.binary_paths || []).map(b => '<li><span class="src">binary</span><span class="mono">' + esc(b) + '</span></li>').join('');
+  const body = (ev ? '<h4>Startup evidence</h4><ul>' + ev + '</ul>' : '') +
+    (refs ? '<h4>Other files that mention it (unconfirmed leads)</h4><ul>' + refs + '</ul>' : '') +
+    (bins ? '<h4>Present as</h4><ul>' + bins + '</ul>' : '');
+  return '<div class="svc"><div class="svc-top"><span class="svc-name mono">' + esc(v.service) + '</span><span>' + dbg + ' ' + port + ' ' + pill(st[0], st[1]) + '</span></div>' +
+    (body ? '<details class="evidence"><summary>Details</summary><div class="svc-body">' + body + '</div></details>' : '') + '</div>';
+}
+
+function renderServices(d){
+  const el = $('panel-services'), s = agent(d, 'services'), title = pt('Boot services');
+  if (!s) { el.innerHTML = title + pending(d); return; }
+  if (s.error) { el.innerHTML = title + '<div class="empty">Agent error: ' + esc(s.error) + '</div>'; return; }
+  const noStartup = !(s.startup_files_checked || []).length;
+  const note = '<div class="note">' + (noStartup
+    ? 'No startup scripts were found in this image, so “not confirmed” means no evidence, not that a service is off. Names found inside the init binary are weak evidence only.'
+    : 'Evidence comes from init scripts, inittab and inetd/xinetd configs (strong) or from names inside a compiled init binary (weak).') + '</div>';
+  const list = s.services || [];
+  el.innerHTML = title + note + (list.length ? list.map(svcCard).join('') : '<div class="empty">No known network services found.</div>');
+}
+
+function renderHardening(d){
+  const el = $('panel-hardening'), h = agent(d, 'hardening'), title = pt('Binary hardening');
+  if (!h) { el.innerHTML = title + pending(d); return; }
+  if (h.error) { el.innerHTML = title + '<div class="empty">Agent error: ' + esc(h.error) + '</div>'; return; }
+  const s = h.summary || {}, n = s.executables || 0;
+  if (!n) { el.innerHTML = title + '<div class="empty">No ELF executables found.</div>'; return; }
+  const bars = [['Stack canary', n - s.no_canary], ['NX (non-executable stack marker)', n - s.no_nx],
+                ['PIE (randomized load address)', n - s.no_pie], ['Full RELRO', s.relro_full]];
+  const bar = b => {
+    const pct = Math.round(b[1] / n * 100), col = pct >= 80 ? 'green' : pct >= 30 ? 'amber' : 'red';
+    return '<div class="hbar"><div class="hbar-top"><span>' + esc(b[0]) + '</span><span class="mono">' + b[1] + ' of ' + n + ' · ' + pct +
+      '%</span></div><div class="bar" style="--c:var(--' + col + ')"><i style="width:' + pct + '%"></i></div></div>';
+  };
+  const arch = Object.entries(s.architectures || {}).map(e => esc(e[0]) + ' ×' + esc(e[1])).join(', ');
+  const rows = (h.binaries || []).slice(0, 300).map(b => '<tr><td class="mono">' + esc(b.file) + '</td><td>' + mark(b.nx) + '</td><td>' +
+    mark(b.pie) + '</td><td>' + esc(b.relro) + '</td><td>' + mark(b.canary) + '</td></tr>').join('');
+  el.innerHTML = title + bars.map(bar).join('') +
+    '<div class="sub">' + arch + ' · ' + (s.shared_objects || 0) + ' shared libraries counted, not scored</div>' +
+    '<details class="evidence"><summary>Executables (' + (h.binaries || []).length + ')</summary><div class="scroll"><table class="table"><thead><tr><th>File</th><th>NX</th><th>PIE</th><th>RELRO</th><th>Canary</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div></details>' +
+    '<ul class="fine">' + (h.notes || []).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+}
+
+function renderSecrets(d){
+  const el = $('panel-secrets'), fs = agent(d, 'filesystem'), title = pt('Secrets and exposures');
+  if (!fs) { el.innerHTML = title + pending(d); return; }
+  const grp = (name, hint, items, fn) => '<div class="group"><h3>' + name + ' <span class="count">' + items.length + '</span></h3>' +
+    '<p class="hint">' + hint + '</p>' + (items.length ? items.map(fn).join('') : '<div class="empty">None found</div>') + '</div>';
+  const inBinaries = [].concat(
+    (fs.credential_strings_in_binaries || []).map(c => ['credential-like string', c.file, c.match_context]),
+    (fs.key_markers_in_binaries || []).map(k => ['key marker', k, 'PEM header string inside a compiled file']));
+  el.innerHTML = title +
+    grp('Credentials in text files', 'Pattern matches in configs and scripts: candidates for manual review, not confirmed secrets.', fs.hardcoded_creds || [], c => row(c.file, c.match_context)) +
+    grp('Private keys in text files', 'Files containing a PEM private-key header.', fs.private_keys_found || [], k => row(k, '')) +
+    grp('Accounts with weak or empty passwords', 'Empty passwords, MD5 ($1$) or legacy DES hashes. A shadowed “x” is not flagged.', fs.weak_accounts || [], a => row(a.file, a.user + ' · ' + a.field)) +
+    grp('Debug service files', 'Files named like telnetd, dropbear or inetd configs. Presence is not proof the service runs; see Boot services.', fs.debug_services || [], s => row(s, '')) +
+    grp('Strings inside compiled binaries', 'Usually prompts, format strings or key-parsing code, not secrets. Listed for transparency; they feed no exploit chain.', inBinaries, r => row(r[1], r[0] + ': ' + r[2]));
+}
+
+function renderRaw(d){
+  const key = d.job.id + ':' + d.findings.length;
+  if (key === rawKey) return;          // keep any panels the reader has open while polling
+  rawKey = key;
+  const ex = agent(d, 'extraction'), blocks = [];
+  if (ex) {
+    blocks.push(['Extraction: binwalk signature scan', ex.signature_scan]);
+    blocks.push(['Extraction: stderr (neutralized symlinks, skipped files)', ex.extraction_stderr_tail]);
+  }
+  d.findings.filter(f => f.agent !== 'extraction').forEach(f => blocks.push([f.agent + ' agent: raw JSON', JSON.stringify(f.data, null, 2)]));
+  $('panel-raw').innerHTML = '<div class="note">Exactly what each agent returned. Every statement in the report traces back to this output.</div>' +
+    (blocks.length ? blocks.map(b => '<details class="raw"><summary>' + esc(b[0]) + '</summary><pre class="mono">' + esc(b[1]) + '</pre></details>').join('')
+      : '<div class="empty">Raw output appears here as stages finish.</div>');
+}
+
+function renderCounts(d){
+  const cve = agent(d, 'cve'), sv = agent(d, 'services'), hd = agent(d, 'hardening'), fs = agent(d, 'filesystem');
+  setCount('chains', FINISHED.includes(d.job.status) ? d.exploit_chains.length : null);
+  setCount('cves', cve ? Object.keys(cve.software_versions || {}).length : null);
+  setCount('services', sv && !sv.error ? (sv.services || []).length : null);
+  setCount('hardening', hd && !hd.error && hd.summary ? hd.summary.executables : null);
+  setCount('secrets', fs ? (fs.hardcoded_creds || []).length + (fs.private_keys_found || []).length + (fs.weak_accounts || []).length + (fs.debug_services || []).length : null);
+  setCount('raw', d.findings.length);
+}
+
+function render(d){
+  current = d;
+  const job = d.job;
+  const key = [job.status, d.findings.length, d.exploit_chains.length].join(':');
+  if (key === lastKey) return;         // nothing new: don't collapse anything the reader opened
+  lastKey = key;
+
+  $('empty').hidden = true;
+  $('job').hidden = false;
+  document.title = job.firmware_filename + ' · Firmware Analyzer';
+  $('job-name').textContent = job.firmware_filename;
+  const st = STATUS[job.status] || [job.status, 'dim'];
+  $('job-status').innerHTML = pill(st[0], st[1]);
+  const dur = fmtDuration(job.submitted_at, job.fast_tier_completed_at);
+  const meta = [job.firmware_sha256 ? 'sha256 ' + job.firmware_sha256.slice(0, 16) + '…' : '',
+                'submitted ' + fmtTime(job.submitted_at), dur ? 'analysis took ' + dur : ''].filter(Boolean).join(' · ');
+  $('job-meta').textContent = meta;
+  $('print-meta').textContent = job.firmware_filename + ' · ' + meta;
+  $('job-error').hidden = job.status !== 'failed';
+  $('job-error-text').textContent = job.error || '';
+  $('export-json').disabled = false;
+  $('export-print').disabled = false;
+  $('export-sbom').disabled = !agent(d, 'cve');
+
+  renderStages(job, d.findings);
+  renderKpis(d);
+  renderChains(d);
+  renderCves(d);
+  renderServices(d);
+  renderHardening(d);
+  renderSecrets(d);
+  renderRaw(d);
+  renderCounts(d);
+  setTab(activeTab);
+}
+
+function showEmpty(){
+  current = null;
+  $('empty').hidden = false;
+  $('job').hidden = true;
+  document.title = 'Firmware Analyzer';
+  ['export-json', 'export-sbom', 'export-print'].forEach(i => { $(i).disabled = true; });
 }
 
 async function poll(id){
@@ -366,39 +595,146 @@ async function poll(id){
     const r = await apiFetch('/jobs/' + id);
     if (!r.ok) throw new Error(r.status === 401 ? 'Unauthorized: an API key is required' : 'Job not found');
     const d = await r.json();
+    if (location.hash.slice(1) !== id) return;     // the reader moved on
     render(d);
-    if (!['fast_done', 'done', 'failed'].includes(d.job.status)) timer = setTimeout(() => poll(id), 2000);
-    else loadHistory();
+    if (FINISHED.includes(d.job.status) || d.job.status === 'failed') loadHistory();
+    else timer = setTimeout(() => poll(id), 2000);
   } catch (e) {
-    showMessage(e.message);
+    toast(e.message, 'error');
   }
 }
 
-$('upload-btn').addEventListener('click', () => $('file-input').click());
-$('file-input').addEventListener('change', async e => {
-  const file = e.target.files[0];
+async function loadHistory(){
+  try {
+    const r = await apiFetch('/jobs');
+    if (!r.ok) return;
+    const d = await r.json();
+    const id = location.hash.slice(1);
+    $('history').innerHTML = d.jobs.length ? d.jobs.map(j => {
+      const st = STATUS[j.status] || [j.status, 'dim'];
+      return '<a class="hist-item' + (j.id === id ? ' active' : '') + '" href="#' + esc(j.id) + '"><span class="hist-name mono">' +
+        esc(j.firmware_filename) + '</span><span class="hist-sub">' + pill(st[0], st[1]) + '<span>' + esc(fmtTime(j.submitted_at)) + '</span></span></a>';
+    }).join('') : '<div class="empty">No analyses yet</div>';
+  } catch (e) { /* history is a convenience */ }
+}
+
+function route(){
+  const id = location.hash.slice(1);
+  clearTimeout(timer);
+  lastKey = ''; rawKey = '';
+  if (UUID.test(id)) {
+    $('empty').hidden = true;
+    $('job').hidden = false;
+    if (!current || current.job.id !== id) {
+      $('job-name').textContent = 'Loading…';
+      $('job-meta').textContent = ''; $('job-status').innerHTML = '';
+      $('stepper').innerHTML = ''; $('kpis').innerHTML = '';
+      PANELS.forEach(p => { $('panel-' + p).innerHTML = ''; });
+    }
+    poll(id);
+  } else {
+    showEmpty();
+  }
+  loadHistory();
+}
+
+async function upload(file){
   if (!file) return;
   const fd = new FormData();
   fd.append('firmware', file);
   $('upload-btn').disabled = true;
-  $('error-box').hidden = true;
+  $('upload-btn').textContent = 'Uploading…';
   try {
-    const r = await apiFetch('/jobs', { method: 'POST', body: fd });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || 'Upload failed');
+    const r = await apiFetch('/jobs', {method: 'POST', body: fd});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Upload failed (' + r.status + ')');
+    toast('Upload accepted. Analysis started.', 'ok');
     location.hash = j.id;
-    loadHistory();
-  } catch (err) {
-    showMessage(err.message);
+  } catch (e) {
+    toast(e.message, 'error');
   } finally {
     $('upload-btn').disabled = false;
-    e.target.value = '';
+    $('upload-btn').textContent = 'Analyze firmware';
   }
+}
+
+function download(name, blob){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const closeMenus = () => document.querySelectorAll('details.menu').forEach(m => m.removeAttribute('open'));
+
+$('upload-btn').addEventListener('click', () => $('file-input').click());
+$('empty-upload').addEventListener('click', () => $('file-input').click());
+$('file-input').addEventListener('change', e => { upload(e.target.files[0]); e.target.value = ''; });
+$('menu-btn').addEventListener('click', () => document.body.classList.toggle('show-history'));
+$('history').addEventListener('click', e => { if (e.target.closest('a')) document.body.classList.remove('show-history'); });
+$('theme-btn').addEventListener('click', () => {
+  const cur = document.documentElement.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  store.set('fwtheme', next);
+});
+document.addEventListener('click', e => {
+  document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target)) m.removeAttribute('open'); });
 });
 
-loadHistory();
-const initial = location.hash.slice(1);
-if (UUID.test(initial)) poll(initial);
+$('export-json').addEventListener('click', () => {
+  if (!current) return;
+  download('report-' + current.job.id.slice(0, 8) + '.json', new Blob([JSON.stringify(current, null, 2)], {type: 'application/json'}));
+  closeMenus();
+});
+$('export-sbom').addEventListener('click', async () => {
+  if (!current) return;
+  closeMenus();
+  const r = await apiFetch('/jobs/' + current.job.id + '/sbom');
+  if (!r.ok) return toast('SBOM not available (' + r.status + ')', 'error');
+  download('sbom-' + current.job.id.slice(0, 8) + '.cdx.json', await r.blob());
+});
+$('export-print').addEventListener('click', () => { closeMenus(); setTimeout(() => window.print(), 50); });
+window.addEventListener('beforeprint', () => document.querySelectorAll('details.evidence').forEach(x => { x.open = true; }));
+
+$('tabs').addEventListener('click', e => { const b = e.target.closest('[role=tab]'); if (b) setTab(b.dataset.tab); });
+$('tabs').addEventListener('keydown', e => {
+  if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return;
+  const tabs = Array.from(document.querySelectorAll('[role=tab]'));
+  const i = tabs.indexOf(document.activeElement);
+  if (i < 0) return;
+  const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+  next.focus();
+  setTab(next.dataset.tab);
+});
+$('kpis').addEventListener('click', e => {
+  const k = e.target.closest('[data-tab]');
+  if (!k) return;
+  setTab(k.dataset.tab);
+  $('tabs').scrollIntoView({behavior: 'smooth', block: 'start'});
+});
+$('panel-chains').addEventListener('click', e => {
+  const b = e.target.closest('[data-filter]');
+  if (b && current) { chainFilter = b.dataset.filter; renderChains(current); }
+});
+
+let dragDepth = 0;
+window.addEventListener('dragenter', e => {
+  if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) { dragDepth++; $('overlay').hidden = false; }
+});
+window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('overlay').hidden = true; });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  dragDepth = 0;
+  $('overlay').hidden = true;
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) upload(f);
+});
+
+window.addEventListener('hashchange', route);
+setTab('chains');
+route();
 </script>
 </body>
 </html>

@@ -87,7 +87,7 @@ async def _cve_stage(conn, job_id: str, fs_root: str) -> list:
             # shouldn't stick for 30 days.
             if "error" not in match and match.get("candidate_cves"):
                 _cache_put(conn, component, version, match)
-        cve_results.append(match)
+        cve_results.append({**match, "found_in": versions_resp.get("found_in", {}).get(component)})
     _save_finding(conn, job_id, "cve", {
         "software_versions": versions,
         "cpes": versions_resp.get("cpes", {}),
@@ -120,10 +120,10 @@ async def _pipeline(conn, job_id: str) -> None:
         _cve_stage(conn, job_id, fs_root),
     )
 
-    for statement, severity in build_chain_scored(fs_findings, cve_results, services, hardening):
+    for statement, severity, evidence in build_chain_scored(fs_findings, cve_results, services, hardening):
         conn.execute(
-            "INSERT INTO exploit_chains (job_id, statement, severity) VALUES (%s, %s, %s)",
-            (job_id, statement, severity),
+            "INSERT INTO exploit_chains (job_id, statement, severity, evidence) VALUES (%s, %s, %s, %s)",
+            (job_id, statement, severity, Jsonb(evidence)),
         )
     conn.execute(
         "UPDATE jobs SET status = 'fast_done', fast_tier_completed_at = now() WHERE id = %s",

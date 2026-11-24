@@ -323,3 +323,14 @@ matches (`credential_strings_in_binaries`, `key_markers_in_binaries`), which do 
 Chain severities: debug service + real credentials is high only if startup is confirmed, else
 medium; debug service alone is a low-severity chain. A real key stored as a DER/binary blob would
 not be flagged (known gap).
+
+---
+
+## Update, 2026-11-21 (dashboard redesign, evidence, docs)
+
+Dashboard rewritten (`api/static/index.html`): light/dark theme, history sidebar, drag-and-drop upload, five-stage
+strip, KPI tiles, six tabs, evidence per chain, print/PDF layout, system fonts only. API now sets a
+Content-Security-Policy and other security headers. Chains carry an `evidence` list (new JSONB column
+`exploit_chains.evidence`, added idempotently by the API on startup; jobs analyzed earlier have none).
+`build_chain_scored` returns (statement, severity, evidence). The CVE agent also returns `found_in`
+(file where each version string was found). Docs in `docs/`. Fixture checker has 13 assertions.

@@ -1,6 +1,7 @@
 """Flask API: accept a firmware upload, queue the fast-tier job, report status/results."""
 import hashlib
 import hmac
+import time
 from datetime import datetime, timezone
 import os
 import uuid
@@ -19,6 +20,33 @@ REDIS_URL = os.environ["REDIS_URL"]
 FIRMWARE_DIR = os.environ.get("FIRMWARE_DIR", "/firmware")
 queue = Queue("fast", connection=Redis.from_url(REDIS_URL))
 API_KEY = os.environ.get("API_KEY", "")
+
+
+def ensure_schema(retries: int = 30) -> None:
+    """Idempotent migration for databases created before exploit_chains.evidence existed."""
+    for _ in range(retries):
+        try:
+            with psycopg.connect(DATABASE_URL, autocommit=True) as conn:
+                conn.execute("ALTER TABLE exploit_chains ADD COLUMN IF NOT EXISTS evidence JSONB")
+            return
+        except psycopg.OperationalError:
+            time.sleep(2)
+    raise RuntimeError("database unavailable")
+
+
+ensure_schema()
+
+
+@app.after_request
+def security_headers(resp):
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    )
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    return resp
 
 
 @app.before_request
@@ -163,7 +191,7 @@ def get_job(job_id):
             "SELECT tier, agent, data FROM findings WHERE job_id = %s ORDER BY id", (job_id,)
         ).fetchall()
         chains = conn.execute(
-            "SELECT statement, severity FROM exploit_chains WHERE job_id = %s ORDER BY id", (job_id,)
+            "SELECT statement, severity, evidence FROM exploit_chains WHERE job_id = %s ORDER BY id", (job_id,)
         ).fetchall()
 
     return jsonify(job=job, findings=findings, exploit_chains=chains)

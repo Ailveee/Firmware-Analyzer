@@ -88,6 +88,12 @@ scripts (DVRF launches services from a compiled `rc` binary), so it
 reports service names inside `sbin/rc` as weak evidence only. A
 CycloneDX SBOM of the detected components can be exported.
 
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): components, data flow, permissions, how to add an agent
+- [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md): why it is built this way, what it finds, what it got wrong and fixed
+- [`docs/DEMO.md`](docs/DEMO.md): a six-minute demo script and the questions to expect
+
 ## Run it
 
 Requires Docker with Compose. From the repo root:

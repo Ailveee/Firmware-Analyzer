@@ -59,7 +59,7 @@ def find_software_versions(root: str) -> dict:
     if not real or not os.path.isdir(real) or os.path.commonpath([real, WORK_ROOT]) != WORK_ROOT:
         return {"error": f"Not a valid directory under {WORK_ROOT}: {root}"}
 
-    found = {}
+    found, where = {}, {}
     for dirpath, _, filenames in os.walk(real):
         for fname in filenames:
             fpath = os.path.join(dirpath, fname)
@@ -77,6 +77,7 @@ def find_software_versions(root: str) -> dict:
                 m = pattern.search(blob)
                 if m:
                     found[component] = m.group(1)
+                    where[component] = os.path.relpath(fpath, real)
 
         if len(found) == len(VERSION_PATTERNS):
             break
@@ -85,7 +86,7 @@ def find_software_versions(root: str) -> dict:
         c: f"cpe:2.3:a:{CPE_NAMES[c][0]}:{CPE_NAMES[c][1]}:{v}:*:*:*:*:*:*:*"
         for c, v in found.items() if c in CPE_NAMES
     }
-    return {"versions_found": found, "cpes": cpes}
+    return {"versions_found": found, "cpes": cpes, "found_in": where}
 
 
 # NVD vendor/product names for the components we detect.

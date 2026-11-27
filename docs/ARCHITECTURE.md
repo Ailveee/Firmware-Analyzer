@@ -74,8 +74,9 @@ completes. Chains are only as strong as the evidence available, and say so in th
   over plain HTTP, so use TLS before exposing the service.
 - Every string that originates from a firmware image is HTML-escaped in the dashboard, which also ships with a
   restrictive Content-Security-Policy and no third-party resources.
-- The extraction container currently has normal network access. A future deep tier (Ghidra, QEMU) is designed for
-  `network_mode: none`.
+- Services talk over an internal Docker network with no route out. Only the CVE agent (NVD lookups) and the API
+  (published on localhost) also join a network with egress, so a compromised extractor cannot reach the internet.
+  Postgres and Redis are not published to the host. A future deep tier (Ghidra, QEMU) would join only the internal network.
 
 ## Adding an agent
 

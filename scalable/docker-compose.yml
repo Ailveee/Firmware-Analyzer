@@ -1,3 +1,7 @@
+# Firmware Analyzer: service topology.
+#   backend  internal network, no route out; every service talks over it
+#   edge     has egress; only the API (published on localhost) and the CVE agent (NVD lookups) join it
+# Postgres and Redis are not published to the host; use `docker compose exec` to reach them.
 
 services:
   postgres:
@@ -9,17 +13,12 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
-    ports:
-      - "5432:5432"
+    networks: [backend]
 
   redis:
     image: docker.io/library/redis:7
-    ports:
-      - "6379:6379"
+    networks: [backend]
 
-  # ---------------------------------------------------------------
-  # Fast-tier agents — long-running HTTP MCP servers
-  # ---------------------------------------------------------------
   extraction-agent:
     build: { context: ./agents, dockerfile: Containerfile.extraction }
     environment:
@@ -29,7 +28,7 @@ services:
     volumes:
       - firmware:/firmware:ro
       - work:/work
-    ports: ["127.0.0.1:8101:8101"]
+    networks: [backend]
 
   filesystem-agent:
     build: { context: ./agents, dockerfile: Containerfile.filesystem }
@@ -38,8 +37,8 @@ services:
       - WORK_ROOT=/work
     volumes:
       - work:/work:ro
-    depends_on: [extraction-agent]   # extraction creates the volume first, owned by the agent user
-    ports: ["127.0.0.1:8102:8102"]
+    depends_on: [extraction-agent]
+    networks: [backend]
 
   cve-agent:
     build: { context: ./agents, dockerfile: Containerfile.cve }
@@ -50,8 +49,7 @@ services:
     volumes:
       - work:/work:ro
     depends_on: [extraction-agent]
-    ports: ["127.0.0.1:8103:8103"]
-    # Postgres-backed cve_cache lookup will live in the worker, not here.
+    networks: [backend, edge]
 
   hardening-agent:
     build: { context: ./agents, dockerfile: Containerfile.hardening }
@@ -61,7 +59,7 @@ services:
     volumes:
       - work:/work:ro
     depends_on: [extraction-agent]
-    ports: ["127.0.0.1:8104:8104"]
+    networks: [backend]
 
   services-agent:
     build: { context: ./agents, dockerfile: Containerfile.services }
@@ -71,11 +69,8 @@ services:
     volumes:
       - work:/work:ro
     depends_on: [extraction-agent]
-    ports: ["127.0.0.1:8105:8105"]
+    networks: [backend]
 
-  # ---------------------------------------------------------------
-  # API + fast-tier worker — Flask + RQ, matching Sentinel Proxy's stack
-  # ---------------------------------------------------------------
   api:
     build: { context: ./api, dockerfile: Containerfile }
     environment:
@@ -87,6 +82,7 @@ services:
       - firmware:/firmware
     ports: ["127.0.0.1:8000:8000"]
     depends_on: [postgres, redis]
+    networks: [backend, edge]
 
   worker-fast:
     build: { context: ., dockerfile: worker/Containerfile }
@@ -101,6 +97,7 @@ services:
       - HARDENING_AGENT_URL=http://hardening-agent:8104/mcp
       - SERVICES_AGENT_URL=http://services-agent:8105/mcp
     depends_on: [postgres, redis, extraction-agent, filesystem-agent, cve-agent, hardening-agent, services-agent]
+    networks: [backend]
 
   janitor:
     build: { context: ./janitor, dockerfile: Containerfile }
@@ -113,25 +110,15 @@ services:
       - work:/work
     depends_on: [postgres]
     restart: unless-stopped
+    networks: [backend]
 
-  # ---------------------------------------------------------------
-  # Phase 4 — isolated deep-tier agents (Ghidra, QEMU) + deep worker
-  # ---------------------------------------------------------------
-  # ghidra-agent:
-  #   build: ./agents/ghidra
-  #   network_mode: none   # no egress — analyzes untrusted binaries
-  #
-  # qemu-agent:
-  #   build: ./agents/qemu
-  #   network_mode: none   # no egress — emulates untrusted firmware
-  #
-  # worker-deep:
-  #   build: ./worker
-  #   command: rq worker deep --url ${REDIS_URL}
-  #   environment:
-  #     - DATABASE_URL=${DATABASE_URL}
-  #     - REDIS_URL=${REDIS_URL}
-  #   depends_on: [postgres, redis]
+  # Planned: deep tier (Ghidra static analysis, QEMU emulation) in containers on the internal
+  # network only, served by a separate `deep` queue and worker.
+
+networks:
+  backend:
+    internal: true
+  edge: {}
 
 volumes:
   pgdata:

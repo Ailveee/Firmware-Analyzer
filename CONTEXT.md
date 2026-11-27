@@ -334,3 +334,15 @@ Content-Security-Policy and other security headers. Chains carry an `evidence` l
 `exploit_chains.evidence`, added idempotently by the API on startup; jobs analyzed earlier have none).
 `build_chain_scored` returns (statement, severity, evidence). The CVE agent also returns `found_in`
 (file where each version string was found). Docs in `docs/`. Fixture checker has 13 assertions.
+
+---
+
+## Update, 2026-11-26 (isolation, second fixture, comparison)
+
+Compose rewritten with two networks: `backend` (internal, no route out) for all services, `edge` (egress) joined
+only by the API and the CVE agent. Postgres/Redis and the agent ports are no longer published to the host (they
+were on all interfaces before); smoke_test.py/pipeline_test.py can no longer reach agents from the host.
+Second fixture (`tests/make_fixture2.sh`, `check_cpio_fixture.py`, shared `tests/common.py`): cpio image with
+hand-assembled ARM LE and MIPS BE ELF binaries. Comparison: `GET /jobs/<old>/compare/<new>` (`api/diff.py`) and a
+Changes tab in the dashboard; `tests/check_compare.py`. Deep tier still unbuilt; it will add statuses
+deep_queued/deep_running/done, which the checkers, dashboard polling and janitor must handle.

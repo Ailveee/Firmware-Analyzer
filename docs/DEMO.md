@@ -23,6 +23,8 @@
 7. **Secrets tab (45 s).** Show the section for strings inside compiled binaries and explain why they are kept
    out of the chains. This is the part to dwell on: the tool corrects its own false positives.
 8. **Export (30 s).** Download the SBOM, or print the report to PDF.
+9. **Changes tab (45 s).** Upload a second image (the fixtures work) and compare it with the first: components,
+   chains, hardening and exposures that changed.
 
 ## Questions to expect
 
@@ -42,8 +44,8 @@ load tested, and the public NVD API is rate limited, which is why lookups are ca
 compiled init code and components without version strings can be missed. The README and the report state this.
 
 **How safe is it to analyze hostile firmware?** Nothing is executed. Agents are non-root, read-only on the
-extracted tree, path-guarded and symlink-safe. Extraction parses untrusted data and still has network access today;
-isolating it further is the first hardening step.
+extracted tree, path-guarded and symlink-safe. Everything except the CVE lookup runs on an internal Docker network with no route out, so a compromised
+extractor cannot phone home. Extraction still parses untrusted data, which is why it is the component to isolate hardest.
 
 ## If something goes wrong
 

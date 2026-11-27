@@ -192,6 +192,7 @@ details.raw pre{margin:10px 0 0;font-size:12px;color:var(--dim);white-space:pre-
 #overlay{position:fixed;inset:12px;z-index:60;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(6px);
   display:grid;place-items:center;font-size:20px;font-weight:600;border:3px dashed var(--accent);border-radius:20px}
 
+.select{font:inherit;font-size:13.5px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;max-width:100%;margin:6px 0 18px}
 .print-only{display:none}
 @media print{
   :root,:root[data-theme="dark"]{--bg:#fff;--surface:#fff;--surface2:#f3f4f6;--border:#d1d5db;--text:#111;--dim:#4b5563;--shadow:none;
@@ -200,7 +201,7 @@ details.raw pre{margin:10px 0 0;font-size:12px;color:var(--dim);white-space:pre-
   .topbar,.sidebar,.tabs,#toasts,#overlay,.chips,.menu-btn,.skip{display:none !important}
   .layout{display:block;padding:0;max-width:none}
   .panel,.panel.is-hidden{display:block !important;margin-bottom:22px}
-  #panel-raw{display:none !important}
+  #panel-raw,#panel-changes{display:none !important}
   .print-only{display:block;margin-bottom:12px}
   .card,.kpi{box-shadow:none}
   .chain-card,.cve,.svc{break-inside:avoid}
@@ -272,6 +273,7 @@ details.raw pre{margin:10px 0 0;font-size:12px;color:var(--dim);white-space:pre-
         <button role="tab" id="tab-services" aria-controls="panel-services" aria-selected="false" tabindex="-1" data-tab="services">Boot services <span class="count" id="cnt-services"></span></button>
         <button role="tab" id="tab-hardening" aria-controls="panel-hardening" aria-selected="false" tabindex="-1" data-tab="hardening">Hardening <span class="count" id="cnt-hardening"></span></button>
         <button role="tab" id="tab-secrets" aria-controls="panel-secrets" aria-selected="false" tabindex="-1" data-tab="secrets">Secrets &amp; exposures <span class="count" id="cnt-secrets"></span></button>
+        <button role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" tabindex="-1" data-tab="changes">Changes</button>
         <button role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1" data-tab="raw">Raw output <span class="count" id="cnt-raw"></span></button>
       </div>
       <div class="panel" id="panel-chains" role="tabpanel" aria-labelledby="tab-chains" tabindex="0"></div>
@@ -279,6 +281,7 @@ details.raw pre{margin:10px 0 0;font-size:12px;color:var(--dim);white-space:pre-
       <div class="panel is-hidden" id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0"></div>
       <div class="panel is-hidden" id="panel-hardening" role="tabpanel" aria-labelledby="tab-hardening" tabindex="0"></div>
       <div class="panel is-hidden" id="panel-secrets" role="tabpanel" aria-labelledby="tab-secrets" tabindex="0"></div>
+      <div class="panel is-hidden" id="panel-changes" role="tabpanel" aria-labelledby="tab-changes" tabindex="0"></div>
       <div class="panel is-hidden" id="panel-raw" role="tabpanel" aria-labelledby="tab-raw" tabindex="0"></div>
     </section>
   </main>
@@ -295,7 +298,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STAGES = ['extraction', 'filesystem', 'services', 'hardening', 'cve'];
 const PARALLEL = ['services', 'hardening', 'cve'];
 const STAGE_LABEL = {extraction: 'Extraction', filesystem: 'Filesystem scan', services: 'Boot services', hardening: 'Hardening', cve: 'CVE matching'};
-const PANELS = ['chains', 'cves', 'services', 'hardening', 'secrets', 'raw'];
+const PANELS = ['chains', 'cves', 'services', 'hardening', 'secrets', 'changes', 'raw'];
 const SEV_COLOR = {high: 'red', medium: 'amber', low: 'blue'};
 const FINISHED = ['fast_done', 'done'];
 const STATUS = {queued: ['Queued', 'dim'], fast_running: ['Analyzing', 'amber'], fast_done: ['Complete', 'green'],
@@ -303,6 +306,7 @@ const STATUS = {queued: ['Queued', 'dim'], fast_running: ['Analyzing', 'amber'],
 const SVC_STATUS = {configured: ['Starts at boot', 'red'], weak: ['Possible', 'amber'], disabled: ['Disabled in config', 'blue'], none: ['Not confirmed', 'dim']};
 
 let current = null, timer = null, activeTab = 'chains', chainFilter = 'all', rawKey = '', lastKey = '';
+let historyJobs = [], compareBase = '', compareCache = {};
 
 const store = {
   get(k){ try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -576,9 +580,93 @@ function render(d){
   renderServices(d);
   renderHardening(d);
   renderSecrets(d);
+  renderChanges(d);
   renderRaw(d);
   renderCounts(d);
   setTab(activeTab);
+}
+
+function chg(color, label, text){
+  return '<div class="row"><span class="path">' + pill(label, color) + ' ' + esc(text) + '</span></div>';
+}
+function dgroup(title, html){ return html ? '<div class="group"><h3>' + title + '</h3>' + html + '</div>' : ''; }
+
+function renderDiff(c){
+  const sha = x => esc(String(x.sha256 || '').slice(0, 8));
+  let html = '<div class="note">Baseline <span class="mono">' + esc(c.old.filename) + '</span> · ' + sha(c.old) +
+    ' → newer <span class="mono">' + esc(c.new.filename) + '</span> · ' + sha(c.new) + (c.identical_image ? ' · identical image' : '') + '. ' +
+    (c.total_changes ? esc(c.total_changes) + ' difference' + (c.total_changes === 1 ? '' : 's') + ' found.' : 'No differences found.') + '</div>';
+  const comp = c.components;
+  html += dgroup('Components',
+    comp.changed.map(x => chg('amber', 'changed', x.name + ': ' + x.from + ' → ' + x.to)).join('') +
+    comp.added.map(x => chg('blue', 'added', x.name + ' ' + x.version)).join('') +
+    comp.removed.map(x => chg('dim', 'removed', x.name + ' ' + x.version)).join(''));
+  html += dgroup('Exploit chains',
+    c.chains.added.map(x => chg(SEV_COLOR[x.severity] || 'dim', 'new · ' + x.severity, x.statement)).join('') +
+    c.chains.removed.map(x => chg('dim', 'gone · ' + x.severity, x.statement)).join(''));
+  if (c.services) {
+    html += dgroup('Boot services',
+      c.services.status_changed.map(x => chg('amber', 'changed', x.service + ': ' + x.from + ' → ' + x.to)).join('') +
+      c.services.added.map(x => chg('blue', 'added', x)).join('') +
+      c.services.removed.map(x => chg('dim', 'removed', x)).join(''));
+  }
+  if (c.hardening) {
+    const o = c.hardening.old, n = c.hardening.new;
+    const metrics = [['executables', 'Executables', 0], ['no_canary', 'Without canary', 1], ['no_nx', 'Without NX marker', 1],
+                     ['no_pie', 'Not PIE', 1], ['relro_none', 'No RELRO', 1], ['relro_full', 'Full RELRO', -1]];
+    const rows = metrics.filter(m => o[m[0]] !== n[m[0]]).map(m => {
+      const delta = n[m[0]] - o[m[0]];
+      const worse = m[2] === 1 ? delta > 0 : m[2] === -1 ? delta < 0 : false;
+      const better = m[2] === 1 ? delta < 0 : m[2] === -1 ? delta > 0 : false;
+      return '<tr><td>' + m[1] + '</td><td class="mono">' + o[m[0]] + '</td><td class="mono">' + n[m[0]] +
+        '</td><td class="mono ' + (worse ? 'bad' : better ? 'ok' : '') + '">' + (delta > 0 ? '+' : '') + delta + '</td></tr>';
+    }).join('');
+    html += dgroup('Hardening', rows ? '<table class="table"><thead><tr><th>Metric</th><th>Baseline</th><th>Newer</th><th>Change</th></tr></thead><tbody>' + rows + '</tbody></table>' : '');
+  }
+  const labels = {credentials: 'Credentials in text files', private_keys: 'Private keys in text files',
+                  weak_accounts: 'Weak accounts', debug_services: 'Debug service files'};
+  Object.keys(labels).forEach(k => {
+    const s = c.secrets[k];
+    html += dgroup(labels[k], s.added.map(x => chg('red', 'new', x)).join('') + s.removed.map(x => chg('dim', 'gone', x)).join(''));
+  });
+  return html;
+}
+
+async function loadCompare(base, id){
+  const box = $('compare-result');
+  if (!box) return;
+  const key = base + ':' + id;
+  if (compareCache[key]) { box.innerHTML = renderDiff(compareCache[key]); return; }
+  box.innerHTML = '<div class="empty">Comparing…</div>';
+  try {
+    const r = await apiFetch('/jobs/' + base + '/compare/' + id);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Comparison failed (' + r.status + ')');
+    compareCache[key] = j;
+    if (compareBase === base && $('compare-result')) $('compare-result').innerHTML = renderDiff(j);
+  } catch (e) {
+    const b = $('compare-result');
+    if (b) b.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  }
+}
+
+function renderChanges(d){
+  const el = $('panel-changes');
+  if (!FINISHED.includes(d.job.status)) { el.innerHTML = '<div class="empty">Comparison is available once this analysis has finished.</div>'; return; }
+  const others = historyJobs.filter(j => j.id !== d.job.id && FINISHED.includes(j.status));
+  if (!others.length) { el.innerHTML = '<div class="note">Upload another firmware image (for example a newer version) to compare it with this one.</div>'; return; }
+  if (!compareBase) {
+    const earlier = others.filter(j => new Date(j.submitted_at) < new Date(d.job.submitted_at));
+    const same = earlier.find(j => j.firmware_filename === d.job.firmware_filename);
+    if (same) compareBase = same.id;
+  }
+  const opts = '<option value="">Choose a baseline…</option>' + others.map(j =>
+    '<option value="' + esc(j.id) + '"' + (j.id === compareBase ? ' selected' : '') + '>' + esc(j.firmware_filename) + ' · ' +
+    esc((j.firmware_sha256 || '').slice(0, 8)) + ' · ' + esc(fmtTime(j.submitted_at)) + '</option>').join('');
+  el.innerHTML = '<div class="note">Pick an earlier analysis as the baseline. This analysis is treated as the newer version.</div>' +
+    '<label class="sub" for="compare-select">Baseline</label><br><select id="compare-select" class="select">' + opts + '</select>' +
+    '<div id="compare-result"></div>';
+  if (compareBase) loadCompare(compareBase, d.job.id);
 }
 
 function showEmpty(){
@@ -609,19 +697,21 @@ async function loadHistory(){
     const r = await apiFetch('/jobs');
     if (!r.ok) return;
     const d = await r.json();
+    historyJobs = d.jobs;
     const id = location.hash.slice(1);
     $('history').innerHTML = d.jobs.length ? d.jobs.map(j => {
       const st = STATUS[j.status] || [j.status, 'dim'];
       return '<a class="hist-item' + (j.id === id ? ' active' : '') + '" href="#' + esc(j.id) + '"><span class="hist-name mono">' +
         esc(j.firmware_filename) + '</span><span class="hist-sub">' + pill(st[0], st[1]) + '<span>' + esc(fmtTime(j.submitted_at)) + '</span></span></a>';
     }).join('') : '<div class="empty">No analyses yet</div>';
+    if (current) renderChanges(current);
   } catch (e) { /* history is a convenience */ }
 }
 
 function route(){
   const id = location.hash.slice(1);
   clearTimeout(timer);
-  lastKey = ''; rawKey = '';
+  lastKey = ''; rawKey = ''; compareBase = '';
   if (UUID.test(id)) {
     $('empty').hidden = true;
     $('job').hidden = false;
@@ -730,6 +820,13 @@ window.addEventListener('drop', e => {
   $('overlay').hidden = true;
   const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
   if (f) upload(f);
+});
+
+$('panel-changes').addEventListener('change', e => {
+  if (e.target.id !== 'compare-select' || !current) return;
+  compareBase = e.target.value;
+  if (!compareBase) { $('compare-result').innerHTML = ''; return; }
+  loadCompare(compareBase, current.job.id);
 });
 
 window.addEventListener('hashchange', route);

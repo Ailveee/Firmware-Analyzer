@@ -12,6 +12,8 @@ from psycopg.rows import dict_row
 from redis import Redis
 from rq import Queue
 
+from diff import compare
+
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("MAX_UPLOAD_MB", "256")) * 1024 * 1024
 
@@ -170,6 +172,40 @@ def get_sbom(job_id):
     resp = jsonify(bom)
     resp.headers["Content-Disposition"] = f'attachment; filename="sbom-{job_id[:8]}.cdx.json"'
     return resp
+
+
+COMPARABLE = ("fast_done", "deep_queued", "deep_running", "done")
+
+
+def _load_detail(conn, job_id):
+    job = conn.execute(
+        "SELECT id, firmware_filename, firmware_sha256, status, submitted_at FROM jobs WHERE id = %s", (job_id,)
+    ).fetchone()
+    if job is None:
+        return None
+    findings = conn.execute(
+        "SELECT agent, data FROM findings WHERE job_id = %s ORDER BY id", (job_id,)
+    ).fetchall()
+    chains = conn.execute(
+        "SELECT statement, severity FROM exploit_chains WHERE job_id = %s ORDER BY id", (job_id,)
+    ).fetchall()
+    return {"job": job, "findings": findings, "exploit_chains": chains}
+
+
+@app.get("/jobs/<old_id>/compare/<new_id>")
+def compare_jobs(old_id, new_id):
+    try:
+        uuid.UUID(old_id)
+        uuid.UUID(new_id)
+    except ValueError:
+        return jsonify(error="not found"), 404
+    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+        old, new = _load_detail(conn, old_id), _load_detail(conn, new_id)
+    if old is None or new is None:
+        return jsonify(error="not found"), 404
+    if old["job"]["status"] not in COMPARABLE or new["job"]["status"] not in COMPARABLE:
+        return jsonify(error="both analyses must be finished"), 409
+    return jsonify(compare(old, new))
 
 
 @app.get("/jobs/<job_id>")

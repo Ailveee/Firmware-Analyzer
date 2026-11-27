@@ -125,9 +125,11 @@ findings (an empty-password account, a text-file credential, a fake PEM key,
 a `telnetd` started from an init script, two component version strings, one
 hardened binary). `python tests/check_fixture.py` uploads it and asserts what
 comes back, so the detection paths that DVRF does not exercise are tested too.
+`tests/make_fixture2.sh` and `tests/check_cpio_fixture.py` do the same for a cpio image with hand-assembled
+ARM and big-endian MIPS binaries, and `tests/check_compare.py` checks the version comparison.
 
 ## Roadmap
 
-Deep tier (Ghidra, QEMU) in isolated containers; comparing two
-firmware versions; per-user accounts and TLS for the service; more
-detection patterns (kernel version, more components).
+Deep tier (Ghidra, QEMU) in isolated containers; per-user accounts
+and TLS for the service; more detection patterns (kernel version, more
+components).

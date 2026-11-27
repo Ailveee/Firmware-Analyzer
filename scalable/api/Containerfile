@@ -2,7 +2,7 @@ FROM python:3.12-slim
 RUN pip install --no-cache-dir flask gunicorn "psycopg[binary]" redis rq \
     && useradd -m -u 10001 app && mkdir -p /firmware && chown app:app /firmware
 WORKDIR /app
-COPY app.py .
+COPY app.py diff.py ./
 COPY static ./static
 USER app
 EXPOSE 8000

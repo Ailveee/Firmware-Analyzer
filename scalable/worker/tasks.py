@@ -157,7 +157,9 @@ def _finish_fast_tier(conn, job_id: str) -> None:
                 "tasks.run_deep_tier", job_id, job_timeout=DEEP_TIMEOUT + 300)
             return
         except Exception:
-            pass   # the fast results are complete either way
+            import traceback
+            print('deep-tier hand-off failed; falling back to fast_done:', flush=True)
+            traceback.print_exc()
     conn.execute("UPDATE jobs SET status = 'fast_done', fast_tier_completed_at = now() WHERE id = %s", (job_id,))
 
 

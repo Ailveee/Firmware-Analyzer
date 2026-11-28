@@ -6,3 +6,4 @@ report.json
 DVRF/
 scalable/firmware/
 scalable/agents/sasquatch*.deb
+scalable/tests/deep_fixture/demod

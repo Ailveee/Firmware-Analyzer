@@ -133,6 +133,8 @@ hardened binary). `python tests/check_fixture.py` uploads it and asserts what
 comes back, so the detection paths that DVRF does not exercise are tested too.
 `tests/make_fixture2.sh` and `tests/check_cpio_fixture.py` do the same for a cpio image with hand-assembled
 ARM and big-endian MIPS binaries, and `tests/check_compare.py` checks the version comparison.
+`tests/make_fixture3.sh` and `tests/check_deep_fixture.py` compile a toy C network daemon (it calls `strcpy`,
+`sprintf` and `system`) and check that the Ghidra deep tier finds those call sites (needs `DEEP_TIER=1`).
 
 ## Roadmap
 

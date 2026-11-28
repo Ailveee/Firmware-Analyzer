@@ -36,9 +36,13 @@ def upload_and_wait(path: str, timeout_s: int = 360, until=FAST_DONE) -> dict:
     r.raise_for_status()
     job_id = r.json()["id"]
     print("job:", job_id)
-    d, deadline = {}, time.time() + timeout_s
+    d, started, last = {}, time.time(), None
+    deadline = started + timeout_s
     while time.time() < deadline:
         d = requests.get(f"{BASE}/jobs/{job_id}", headers=headers(), timeout=30).json()
+        if d["job"]["status"] != last:
+            last = d["job"]["status"]
+            print(f"  [{int(time.time() - started):>4}s] status: {last}", flush=True)
         if d["job"]["status"] in until:
             break
         time.sleep(3)

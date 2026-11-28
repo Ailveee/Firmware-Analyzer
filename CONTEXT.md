@@ -360,3 +360,15 @@ worker sets `deep_running` then `done`; deep failure is a finding with `error`, 
 and address; `build_deep_chains` turns network-facing hits into medium "review lead" chains. Dashboard: Deep analysis
 tab and sixth stage; polling continues until `done`. Ghidra 12.2 (JDK 25) is out; moving needs a JDK 25 base image.
 Removed stale scaffolding: scalable/agents/{cve,extraction,filesystem}, scalable/ARCHITECTURE.md.
+
+---
+
+## Update, 2026-11-27 (deep tier verified)
+
+Deep tier verified end to end: fixture job went queued -> fast_running -> deep_queued -> deep_running -> done (146 s);
+Ghidra 12.1.4 analyzed bin/ls (x86-64, 524 functions) in about 110 s. Positive control: tests/make_fixture3.sh
+compiles tests/deep_fixture/demod.c in a throwaway ubuntu container (the binary is git-ignored) and
+check_deep_fixture.py asserts network imports, one reference each to strcpy/sprintf/system in main, and both
+deep chains. Gotcha: `docker compose up -d` does NOT rebuild images of services that already exist; always use
+`docker compose up -d --build` after changing code. With DEEP_TIER=1 every upload takes at least ~2.5 minutes to
+reach `done` (fast results appear after ~10 s; DEEP_MAX_BINARIES defaults to 5).

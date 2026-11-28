@@ -25,6 +25,9 @@
 8. **Export (30 s).** Download the SBOM, or print the report to PDF.
 9. **Changes tab (45 s).** Upload a second image (the fixtures work) and compare it with the first: components,
    chains, hardening and exposures that changed.
+10. **Deep analysis tab (45 s, if enabled).** Show a network-facing binary and its risky call sites, and read the
+    wording: review leads, not vulnerabilities. A run took about two minutes for a single binary on a laptop, so
+    start it before you begin talking.
 
 ## Questions to expect
 

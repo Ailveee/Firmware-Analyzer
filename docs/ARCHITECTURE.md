@@ -18,20 +18,20 @@ flowchart LR
   WORKER -->|"MCP over HTTP"| HRD["hardening agent"]
   WORKER -->|"MCP over HTTP"| CVE["cve agent"]
   CVE -->|"HTTPS"| NVD["NVD API"]
-  API -.->|"writes"| FWV[("firmware volume")]
-  FWV -.->|"read-only"| EXT
-  EXT -.->|"writes"| WKV[("work volume")]
-  WKV -.->|"read-only"| FSA
-  WKV -.->|"read-only"| SVC
-  WKV -.->|"read-only"| HRD
-  WKV -.->|"read-only"| CVE
+  API -. writes .-> FWV[("firmware volume")]
+  FWV -. read-only .-> EXT
+  EXT -. writes .-> WKV[("work volume")]
+  WKV -. read-only .-> FSA
+  WKV -. read-only .-> SVC
+  WKV -. read-only .-> HRD
+  WKV -. read-only .-> CVE
   JAN["janitor"] --> PG
-  JAN -.->|"deletes expired"| FWV
-  JAN -.->|"deletes expired"| WKV
-  WORKER -.->|"optional"| REDIS
-  REDIS -.->|"deep queue"| WDEEP["worker-deep (optional)"]
+  JAN -. deletes expired .-> FWV
+  JAN -. deletes expired .-> WKV
+  WORKER -. "optional" .-> REDIS
+  REDIS -. "deep queue" .-> WDEEP["worker-deep (optional)"]
   WDEEP -->|"MCP over HTTP"| GHI["ghidra agent (optional)"]
-  WKV -.->|"read-only"| GHI
+  WKV -. read-only .-> GHI
 ```
 
 ## Components

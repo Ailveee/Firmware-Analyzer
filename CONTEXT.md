@@ -372,3 +372,14 @@ check_deep_fixture.py asserts network imports, one reference each to strcpy/spri
 deep chains. Gotcha: `docker compose up -d` does NOT rebuild images of services that already exist; always use
 `docker compose up -d --build` after changing code. With DEEP_TIER=1 every upload takes at least ~2.5 minutes to
 reach `done` (fast results appear after ~10 s; DEEP_MAX_BINARIES defaults to 5).
+
+---
+
+## Update, 2026-11-28 (first real vendor image)
+
+TP-Link WR841N and Tenda AC15 images through the full pipeline and the Changes tab. Found: 17 "credential hits" were
+all password-like names in web UI HTML/JS. Fix: filesystem agent skips .htm/.html/.js/.css/.map/.svg for
+credentials (counted in `web_assets_skipped`), and rejects values containing code characters `(){}[]<>;`.
+Chains: dropbear (SSH) is no longer called a cleartext shell; the no-credentials debug chain is medium only for a
+telnetd that is confirmed at boot, otherwise low. Deep chains tag multi-call binaries (busybox, *multi*).
+Regression: tests/make_fixture4.sh + check_web_noise.py. Dashboard tab labels shortened.

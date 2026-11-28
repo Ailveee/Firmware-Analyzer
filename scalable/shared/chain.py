@@ -18,6 +18,10 @@ def _debug_configured(services) -> bool:
     return any(s.get("startup_evidence") == "configured" for s in _debug_services(services))
 
 
+def _configured(services, name) -> bool:
+    return any(s["service"] == name and s.get("startup_evidence") == "configured" for s in _debug_services(services))
+
+
 def _startup_note(services) -> str:
     """One sentence on whether the debug service is known to start at boot."""
     if not isinstance(services, dict) or "services" not in services:
@@ -87,11 +91,13 @@ def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, har
             evidence,
         ))
     elif debug_files:
+        telnet = any("telnetd" in f.lower() for f in debug_files)
+        kind = ("Telnet daemon present: a cleartext remote shell if it is enabled."
+                if telnet else
+                "SSH server (dropbear) present: remote access if it is enabled; check for default or weak credentials.")
         chains.append((
-            "Debug service (telnet/dropbear) present: a cleartext or weakly-protected remote shell "
-            "if it is enabled. No credentials were found in text files. "
-            + _startup_note(services).strip(),
-            "low",
+            kind + " No credentials were found in text files. " + _startup_note(services).strip(),
+            "medium" if telnet and _configured(services, "telnetd") else "low",
             debug_ev + _startup_evidence(services),
         ))
 
@@ -176,7 +182,11 @@ def build_deep_chains(ghidra) -> list:
         by_file = {}
         for f, r in hits:
             by_file.setdefault(f, []).append(f"{r['callee']} ×{r['count']}")
-        listed = "; ".join(f"{f} ({', '.join(c)})" for f, c in sorted(by_file.items()))
+        def tag(f):
+            base = f.rsplit("/", 1)[-1]
+            return " [multi-call binary: only some applets run]" if ("busybox" in base or "multi" in base) else ""
+
+        listed = "; ".join(f"{f}{tag(f)} ({', '.join(c)})" for f, c in sorted(by_file.items()))
         evidence = [_ev("ghidra", analyzed)]
         for f, r in hits[:6]:
             site = (r.get("sites") or [{}])[0]

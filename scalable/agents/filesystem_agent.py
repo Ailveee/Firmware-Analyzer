@@ -27,12 +27,18 @@ KEY_MARKERS = ["-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----",
 DEBUG_SERVICE_FILES = ["inetd.conf", "xinetd.conf", "telnetd", "dropbear"]
 MAX_FILE_BYTES = 300_000
 MAX_BINARY_HITS = 40
+# Router web UIs are full of password-like variable names (pwd:"Ping", Password=wlanObj.X, ...); in
+# HTML/JS/CSS those are code, not secrets, so they are not scanned for credentials (they are counted instead).
+WEB_ASSET_EXT = (".htm", ".html", ".js", ".css", ".map", ".svg")
+WEB_HINT = re.compile(r'(?i)(?:password|passwd|pwd)\s*[:=]')
+CODE_CHARS = "(){}[]<>;"   # a real value does not contain these; code does
 
 
 def _first_cred(content: str):
     for pattern in CRED_PATTERNS:
         for m in pattern.finditer(content):
-            if not m.group("val").startswith(PLACEHOLDER_START):
+            val = m.group("val")
+            if not val.startswith(PLACEHOLDER_START) and not any(ch in CODE_CHARS for ch in val):
                 return m
     return None
 
@@ -60,6 +66,7 @@ def scan_filesystem(root: str) -> dict:
         "debug_services": [],
         "credential_strings_in_binaries": [],
         "key_markers_in_binaries": [],
+        "web_assets_skipped": 0,
         "notes": [
             "hardcoded_creds and private_keys_found come from text files only and are candidates "
             "for manual review, not confirmed secrets.",
@@ -108,7 +115,12 @@ def scan_filesystem(root: str) -> dict:
             is_binary = b"\x00" in raw[:4096]
             content = raw.decode("latin-1")
             has_key = any(marker in content for marker in KEY_MARKERS)
-            cred = _first_cred(content)
+            if fname.lower().endswith(WEB_ASSET_EXT) and not is_binary:
+                if WEB_HINT.search(content):
+                    findings["web_assets_skipped"] += 1
+                cred = None
+            else:
+                cred = _first_cred(content)
             ctx = cred.group(0).replace("\x00", " ")[:120] if cred else None
 
             if is_binary:

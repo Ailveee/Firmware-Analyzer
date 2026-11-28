@@ -51,6 +51,11 @@ none of that was supported. Findings are now split by file type, secrets only co
 files with a real value, `telnetd` is "present", and a debug-service chain is high severity only when something
 confirms it starts at boot. On DVRF that removed the dramatic chain, which is the correct result.
 
+The first real vendor image (a TP-Link router) found the same mistake again, one level up: seventeen "credential
+hits" that were all variable names in the web UI's HTML and JavaScript, which had also pushed a debug-service chain to
+high severity. Web assets are now not scanned for credentials (the report counts how many were ignored), values that
+look like code are rejected, and dropbear is described as an SSH server and no longer as a cleartext shell.
+
 Two smaller bugs showed up while designing tests: an `x` in a password field (a shadowed password, normal and
 safe) was flagged as weak, and the hardening chain would have fired on a fully hardened image. A small
 synthetic firmware with planted findings now tests the detection paths DVRF does not exercise.

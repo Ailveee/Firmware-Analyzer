@@ -99,7 +99,7 @@ details.menu>summary::-webkit-details-marker{display:none}
 .alert{border:1px solid var(--red);background:color-mix(in srgb,var(--red) 8%,var(--surface));border-radius:var(--r);padding:14px 18px;margin-bottom:16px}
 .alert strong{color:var(--red)}
 
-.stepper{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.stepper{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
 .step{display:flex;gap:10px;align-items:center;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--border);flex:none}
 .step.ok .dot{background:var(--green)}
@@ -273,6 +273,7 @@ details.raw pre{margin:10px 0 0;font-size:12px;color:var(--dim);white-space:pre-
         <button role="tab" id="tab-services" aria-controls="panel-services" aria-selected="false" tabindex="-1" data-tab="services">Boot services <span class="count" id="cnt-services"></span></button>
         <button role="tab" id="tab-hardening" aria-controls="panel-hardening" aria-selected="false" tabindex="-1" data-tab="hardening">Hardening <span class="count" id="cnt-hardening"></span></button>
         <button role="tab" id="tab-secrets" aria-controls="panel-secrets" aria-selected="false" tabindex="-1" data-tab="secrets">Secrets &amp; exposures <span class="count" id="cnt-secrets"></span></button>
+        <button role="tab" id="tab-deep" aria-controls="panel-deep" aria-selected="false" tabindex="-1" data-tab="deep">Deep analysis <span class="count" id="cnt-deep"></span></button>
         <button role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" tabindex="-1" data-tab="changes">Changes</button>
         <button role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1" data-tab="raw">Raw output <span class="count" id="cnt-raw"></span></button>
       </div>
@@ -281,6 +282,7 @@ details.raw pre{margin:10px 0 0;font-size:12px;color:var(--dim);white-space:pre-
       <div class="panel is-hidden" id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0"></div>
       <div class="panel is-hidden" id="panel-hardening" role="tabpanel" aria-labelledby="tab-hardening" tabindex="0"></div>
       <div class="panel is-hidden" id="panel-secrets" role="tabpanel" aria-labelledby="tab-secrets" tabindex="0"></div>
+      <div class="panel is-hidden" id="panel-deep" role="tabpanel" aria-labelledby="tab-deep" tabindex="0"></div>
       <div class="panel is-hidden" id="panel-changes" role="tabpanel" aria-labelledby="tab-changes" tabindex="0"></div>
       <div class="panel is-hidden" id="panel-raw" role="tabpanel" aria-labelledby="tab-raw" tabindex="0"></div>
     </section>
@@ -297,10 +299,12 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g,
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STAGES = ['extraction', 'filesystem', 'services', 'hardening', 'cve'];
 const PARALLEL = ['services', 'hardening', 'cve'];
-const STAGE_LABEL = {extraction: 'Extraction', filesystem: 'Filesystem scan', services: 'Boot services', hardening: 'Hardening', cve: 'CVE matching'};
-const PANELS = ['chains', 'cves', 'services', 'hardening', 'secrets', 'changes', 'raw'];
+const STAGE_LABEL = {extraction: 'Extraction', filesystem: 'Filesystem scan', services: 'Boot services', hardening: 'Hardening', cve: 'CVE matching', ghidra: 'Deep analysis'};
+const PANELS = ['chains', 'cves', 'services', 'hardening', 'secrets', 'deep', 'changes', 'raw'];
 const SEV_COLOR = {high: 'red', medium: 'amber', low: 'blue'};
-const FINISHED = ['fast_done', 'done'];
+const SEV_RANK = {high: 0, medium: 1, low: 2};
+const FINISHED = ['fast_done', 'deep_queued', 'deep_running', 'done'];   // fast results are complete
+const TERMINAL = ['fast_done', 'done', 'failed'];
 const STATUS = {queued: ['Queued', 'dim'], fast_running: ['Analyzing', 'amber'], fast_done: ['Complete', 'green'],
   done: ['Complete', 'green'], failed: ['Failed', 'red'], deep_queued: ['Deep queued', 'dim'], deep_running: ['Deep running', 'amber']};
 const SVC_STATUS = {configured: ['Starts at boot', 'red'], weak: ['Possible', 'amber'], disabled: ['Disabled in config', 'blue'], none: ['Not confirmed', 'dim']};
@@ -369,9 +373,11 @@ function renderStages(job, findings){
   const bad = new Set(findings.filter(f => f.data && f.data.error).map(f => f.agent));
   const done = FINISHED.includes(job.status);
   let activeSeen = false;
-  $('stepper').innerHTML = STAGES.map((name, i) => {
+  const stages = STAGES.concat(['deep_queued', 'deep_running', 'done'].includes(job.status) || have.has('ghidra') ? ['ghidra'] : []);
+  $('stepper').innerHTML = stages.map((name, i) => {
     let st;
     if (have.has(name)) st = bad.has(name) ? ['Error', 'bad'] : ['Complete', 'ok'];
+    else if (name === 'ghidra') st = job.status === 'deep_running' ? ['Running', 'run'] : job.status === 'deep_queued' ? ['Queued', 'wait'] : ['Waiting', 'wait'];
     else if (done) st = ['Not run', 'wait'];
     else {
       const par = PARALLEL.includes(name);
@@ -424,7 +430,8 @@ function renderChains(d){
   const chips = ['all', 'high', 'medium', 'low'].map(f =>
     '<button class="chip" data-filter="' + f + '" aria-pressed="' + (chainFilter === f ? 'true' : 'false') + '">' +
     (f === 'all' ? 'All' : f[0].toUpperCase() + f.slice(1)) + ' · ' + counts[f] + '</button>').join('');
-  const list = chains.filter(c => chainFilter === 'all' || c.severity === chainFilter);
+  const list = chains.filter(c => chainFilter === 'all' || c.severity === chainFilter)
+    .sort((a, b) => (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9));
   const body = list.length ? list.map(chainCard).join('') : '<div class="empty">' +
     (chains.length ? 'No chains at this severity.' : FINISHED.includes(job.status) ? 'No chains were generated.'
       : job.status === 'failed' ? 'No chains: the analysis did not finish.' : 'Chains are built once all stages finish…') + '</div>';
@@ -546,6 +553,8 @@ function renderCounts(d){
   setCount('services', sv && !sv.error ? (sv.services || []).length : null);
   setCount('hardening', hd && !hd.error && hd.summary ? hd.summary.executables : null);
   setCount('secrets', fs ? (fs.hardcoded_creds || []).length + (fs.private_keys_found || []).length + (fs.weak_accounts || []).length + (fs.debug_services || []).length : null);
+  const gh = agent(d, 'ghidra');
+  setCount('deep', gh && !gh.error ? (gh.analyzed || []).length : null);
   setCount('raw', d.findings.length);
 }
 
@@ -580,6 +589,7 @@ function render(d){
   renderServices(d);
   renderHardening(d);
   renderSecrets(d);
+  renderDeep(d);
   renderChanges(d);
   renderRaw(d);
   renderCounts(d);
@@ -669,6 +679,35 @@ function renderChanges(d){
   if (compareBase) loadCompare(compareBase, d.job.id);
 }
 
+function renderDeep(d){
+  const el = $('panel-deep'), g = agent(d, 'ghidra'), title = pt('Deep analysis');
+  if (!g) {
+    el.innerHTML = title + '<div class="note">' + (d.job.status === 'deep_queued' ? 'Deep analysis is queued.'
+      : d.job.status === 'deep_running' ? 'Deep analysis is running. Ghidra can take several minutes per binary.'
+      : FINISHED.includes(d.job.status) ? 'The deep tier was not enabled for this analysis.'
+      : 'Deep analysis starts after the fast stages finish.') + '</div>';
+    return;
+  }
+  if (g.error) { el.innerHTML = title + '<div class="empty">Deep analysis error: ' + esc(g.error) + '</div>'; return; }
+  const note = '<div class="note">Static analysis with Ghidra ' + esc(g.ghidra_version || '') + ' (headless). Nothing from the firmware is executed. ' +
+    'A reference to an unbounded string or command-execution function is a place to review, not a vulnerability by itself.</div>';
+  const cards = (g.analyzed || []).map(a => {
+    const risky = a.risky || [], total = risky.reduce((t, r) => t + r.count, 0);
+    const rows = risky.map(r => '<details class="evidence"><summary><span class="mono">' + esc(r.callee) + '</span> · ' +
+      pill(String(r.category).replace('_', ' '), r.category === 'command_exec' ? 'red' : 'amber') + ' · ' + esc(r.count) +
+      ' reference' + (r.count === 1 ? '' : 's') + '</summary><ul>' +
+      (r.sites || []).map(s => '<li><span class="src">site</span><span class="mono">' + esc(s.caller) + ' @ ' + esc(s.address) + '</span></li>').join('') +
+      '</ul></details>').join('');
+    return '<div class="svc"><div class="svc-top"><span class="svc-name mono">' + esc(a.file) + '</span><span>' +
+      (a.network_facing ? pill('network-facing', 'amber') + ' ' : '') + pill(total + ' risky reference' + (total === 1 ? '' : 's'), total ? 'amber' : 'dim') +
+      '</span></div><div class="sub">' + esc(a.language || a.arch) + ' · ' + esc(a.functions) + ' functions · ' + esc(a.seconds) + 's · selected: ' +
+      esc((a.reasons || []).join('; ')) + '</div>' + rows + '</div>';
+  }).join('');
+  const skipped = (g.skipped || []).map(s => row(s.file, s.reason)).join('');
+  el.innerHTML = title + note + (cards || '<div class="empty">No binaries were analyzed.</div>') +
+    (skipped ? '<div class="group"><h3>Skipped</h3>' + skipped + '</div>' : '');
+}
+
 function showEmpty(){
   current = null;
   $('empty').hidden = false;
@@ -685,7 +724,7 @@ async function poll(id){
     const d = await r.json();
     if (location.hash.slice(1) !== id) return;     // the reader moved on
     render(d);
-    if (FINISHED.includes(d.job.status) || d.job.status === 'failed') loadHistory();
+    if (TERMINAL.includes(d.job.status)) loadHistory();
     else timer = setTimeout(() => poll(id), 2000);
   } catch (e) {
     toast(e.message, 'error');

@@ -346,3 +346,17 @@ Second fixture (`tests/make_fixture2.sh`, `check_cpio_fixture.py`, shared `tests
 hand-assembled ARM LE and MIPS BE ELF binaries. Comparison: `GET /jobs/<old>/compare/<new>` (`api/diff.py`) and a
 Changes tab in the dashboard; `tests/check_compare.py`. Deep tier still unbuilt; it will add statuses
 deep_queued/deep_running/done, which the checkers, dashboard polling and janitor must handle.
+
+---
+
+## Update, 2026-11-27 (deep tier: Ghidra)
+
+Optional deep tier (off by default; `DEEP_TIER=1` and `COMPOSE_PROFILES=deep` in scalable/.env). `ghidra-agent`
+(Ghidra 12.1.4 pinned with SHA-256 verified at image build; JDK 21; internal network only, /work read-only, caps
+dropped, 3 GB / 2 CPU / 512 PIDs) exposes `start_analysis` / `get_analysis` (start-and-poll, so no long HTTP call);
+`worker-deep` consumes the `deep` queue. Job statuses: fast tier sets `deep_queued` (instead of `fast_done`), deep
+worker sets `deep_running` then `done`; deep failure is a finding with `error`, job still `done`. Ghidra script
+`agents/ghidra_scripts/FwaRiskyCalls.java` lists references to risky imports (unbounded copy, command exec) with caller
+and address; `build_deep_chains` turns network-facing hits into medium "review lead" chains. Dashboard: Deep analysis
+tab and sixth stage; polling continues until `done`. Ghidra 12.2 (JDK 25) is out; moving needs a JDK 25 base image.
+Removed stale scaffolding: scalable/agents/{cve,extraction,filesystem}, scalable/ARCHITECTURE.md.

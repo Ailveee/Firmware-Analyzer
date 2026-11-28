@@ -65,5 +65,6 @@ synthetic firmware with planted findings now tests the detection paths DVRF does
 
 ## Where it goes next
 
-A deep tier (Ghidra static analysis, QEMU emulation) in containers with no network access; comparing two firmware
-versions; more component patterns; and per-user accounts with TLS for the service.
+QEMU emulation inside the already-built isolated deep tier; more component patterns; and per-user accounts with TLS
+for the service. An optional deep tier already runs Ghidra static analysis in a locked-down container and reports
+call sites of risky functions in network-facing binaries as review leads.

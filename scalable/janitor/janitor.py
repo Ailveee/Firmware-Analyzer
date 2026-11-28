@@ -19,7 +19,7 @@ FILE_DAYS = int(os.environ.get("FILE_RETENTION_DAYS", "7"))
 RECORD_DAYS = int(os.environ.get("RECORD_RETENTION_DAYS", "90"))
 INTERVAL = int(os.environ.get("JANITOR_INTERVAL", "3600"))
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-FINISHED = ["fast_done", "done", "failed"]
+FINISHED = ["fast_done", "done", "failed", "deep_queued", "deep_running"]
 
 
 def _unstick(func, path, exc):

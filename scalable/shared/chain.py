@@ -155,3 +155,36 @@ def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, har
 def build_chain(fs_findings: dict, cve_findings: list) -> list:
     """Statements only (the original interface)."""
     return [c[0] for c in build_chain_scored(fs_findings, cve_findings)]
+
+
+def build_deep_chains(ghidra) -> list:
+    """Chains from the Ghidra agent's output. They are review leads, never confirmed vulnerabilities."""
+    if not isinstance(ghidra, dict) or not ghidra.get("analyzed"):
+        return []
+    copy_hits, exec_hits = [], []
+    for a in ghidra["analyzed"]:
+        if not a.get("network_facing"):
+            continue
+        for r in a.get("risky", []):
+            (copy_hits if r["category"] == "unbounded_copy" else exec_hits).append((a["file"], r))
+    analyzed = f"{len(ghidra['analyzed'])} of {ghidra.get('candidates_considered', '?')} executables analyzed"
+    chains = []
+    for hits, kind, lead in ((copy_hits, "unbounded string functions", "classic memory-corruption review leads"),
+                             (exec_hits, "command-execution functions", "command-injection review leads")):
+        if not hits:
+            continue
+        by_file = {}
+        for f, r in hits:
+            by_file.setdefault(f, []).append(f"{r['callee']} ×{r['count']}")
+        listed = "; ".join(f"{f} ({', '.join(c)})" for f, c in sorted(by_file.items()))
+        evidence = [_ev("ghidra", analyzed)]
+        for f, r in hits[:6]:
+            site = (r.get("sites") or [{}])[0]
+            where = f" (e.g. {site['caller']} at {site['address']})" if site.get("caller") else ""
+            evidence.append(_ev("ghidra", f"{f}: {r['callee']} referenced {r['count']} times{where}"))
+        chains.append((
+            f"Network-facing binaries reference {kind}: {listed} => {lead}, not confirmed vulnerabilities. "
+            f"Static references only; nothing was executed.",
+            "medium", evidence,
+        ))
+    return chains

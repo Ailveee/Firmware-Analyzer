@@ -28,6 +28,10 @@ flowchart LR
   JAN["janitor"] --> PG
   JAN -. deletes expired .-> FWV
   JAN -. deletes expired .-> WKV
+  WORKER -. "optional" .-> REDIS
+  REDIS -. "deep queue" .-> WDEEP["worker-deep (optional)"]
+  WDEEP -->|"MCP over HTTP"| GHI["ghidra agent (optional)"]
+  WKV -. read-only .-> GHI
 ```
 
 ## Components
@@ -41,6 +45,8 @@ flowchart LR
 | cve agent | Detects components by version string, looks them up in NVD (CPE first, keyword fallback), shared rate limiter | 8103 |
 | hardening agent | NX, PIE, RELRO and stack canaries for every ELF executable, by static parsing | 8104 |
 | services agent | Network services present, evidence that they start at boot, files that mention them | 8105 |
+| ghidra agent (optional) | Deep static analysis: references to risky imported functions in a few network-facing binaries | 8201 |
+| worker-deep (optional) | Runs the deep stage from the `deep` queue; appends its finding and chains | n/a |
 | janitor | Expires uploads, extracted trees and old job records | n/a |
 
 ## What happens to one upload
@@ -52,6 +58,10 @@ flowchart LR
    so the dashboard fills in progressively.
 4. The worker builds the exploit chains from the findings (`shared/chain.py`), stores each with its severity and
    an evidence list, and marks the job `fast_done`.
+5. With the deep tier enabled, the job is marked `deep_queued` instead. A second worker asks the Ghidra agent to
+   analyze a few network-facing binaries (start, then poll), stores the finding in the `deep` tier, adds any
+   review-lead chains, and marks the job `done`. If the deep stage fails, the error is recorded and the job still
+   completes with its fast results.
 
 ## Failure behavior
 
@@ -76,7 +86,9 @@ completes. Chains are only as strong as the evidence available, and say so in th
   restrictive Content-Security-Policy and no third-party resources.
 - Services talk over an internal Docker network with no route out. Only the CVE agent (NVD lookups) and the API
   (published on localhost) also join a network with egress, so a compromised extractor cannot reach the internet.
-  Postgres and Redis are not published to the host. A future deep tier (Ghidra, QEMU) would join only the internal network.
+  Postgres and Redis are not published to the host. The optional Ghidra container joins only the internal network,
+  mounts `/work` read-only, drops all capabilities, and has memory, CPU and process limits. A read-only root
+  filesystem is a sensible next hardening step once Ghidra's write locations are confirmed.
 
 ## Adding an agent
 

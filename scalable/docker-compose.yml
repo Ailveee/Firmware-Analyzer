@@ -96,6 +96,7 @@ services:
       - CVE_AGENT_URL=http://cve-agent:8103/mcp
       - HARDENING_AGENT_URL=http://hardening-agent:8104/mcp
       - SERVICES_AGENT_URL=http://services-agent:8105/mcp
+      - DEEP_TIER=${DEEP_TIER:-0}
     depends_on: [postgres, redis, extraction-agent, filesystem-agent, cve-agent, hardening-agent, services-agent]
     networks: [backend]
 
@@ -112,8 +113,42 @@ services:
     restart: unless-stopped
     networks: [backend]
 
-  # Planned: deep tier (Ghidra static analysis, QEMU emulation) in containers on the internal
-  # network only, served by a separate `deep` queue and worker.
+  # Optional deep tier (profile "deep"; enable with DEEP_TIER=1 and COMPOSE_PROFILES=deep in .env).
+  ghidra-agent:
+    profiles: ["deep"]
+    build:
+      context: ./agents
+      dockerfile: Containerfile.ghidra
+      args:
+        GHIDRA_URL: ${GHIDRA_URL:-https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip}
+        GHIDRA_SHA256: ${GHIDRA_SHA256:-ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db}
+    environment:
+      - AGENT_PORT=8201
+      - WORK_ROOT=/work
+    volumes:
+      - work:/work:ro
+    tmpfs:
+      - /tmp:size=2g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    cpus: 2
+    pids_limit: 512
+    depends_on: [extraction-agent]
+    networks: [backend]
+
+  worker-deep:
+    profiles: ["deep"]
+    build: { context: ., dockerfile: worker/Containerfile }
+    command: sh -c 'rq worker deep --url "$$REDIS_URL"'
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-fwuser}:${POSTGRES_PASSWORD:-fwpass}@postgres:5432/${POSTGRES_DB:-firmware_analyzer}
+      - REDIS_URL=redis://redis:6379/0
+      - GHIDRA_AGENT_URL=http://ghidra-agent:8201/mcp
+    depends_on: [postgres, redis, ghidra-agent]
+    networks: [backend]
+
+  # Planned: QEMU emulation in the same isolated tier.
 
 networks:
   backend:

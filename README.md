@@ -48,12 +48,15 @@ candidates, not confirmed exploitability: vendors often patch without
 changing a version string, and the report says so next to the numbers.
 The dashboard also shows each agent's raw output.
 
-**Fast tier / deep tier (deep tier designed, not yet built).**
+**Fast tier / deep tier (deep tier optional).**
 Extraction, scanning and CVE matching take seconds. Ghidra static
-analysis and QEMU emulation both execute or disassemble untrusted code,
-so they are planned as a separately queued phase in containers with no
-network egress, so a slow or crashed deep-tier run can never block the
-fast pipeline.
+analysis takes minutes and disassembles untrusted code, so it runs as a
+separately queued phase in a locked-down container (internal network only,
+read-only access to the extracted files, no capabilities, resource limits).
+A slow or crashed deep-tier run never blocks or invalidates the fast
+results. It reports call sites of risky functions in network-facing
+binaries as review leads, not confirmed vulnerabilities. QEMU emulation is
+not built.
 
 **Stack.** Flask + RQ + PostgreSQL + Docker Compose.
 
@@ -111,6 +114,9 @@ DVRF: https://github.com/b1ack0wl/DVRF (the original
 praetorian-inc/DVRF is archived). Set `NVD_API_KEY` in `scalable/.env`
 (see `.env.example`) for a higher NVD rate limit.
 
+To enable the optional Ghidra deep tier, add `DEEP_TIER=1` and `COMPOSE_PROFILES=deep` to
+`scalable/.env` and rebuild; the build downloads Ghidra and verifies its SHA-256.
+
 The API binds to localhost only. Set `API_KEY` in `scalable/.env` to require
 `Authorization: Bearer <key>` on every `/jobs` route (the dashboard prompts
 for it once per session). It is a shared secret over plain HTTP, not user
@@ -130,6 +136,6 @@ ARM and big-endian MIPS binaries, and `tests/check_compare.py` checks the versio
 
 ## Roadmap
 
-Deep tier (Ghidra, QEMU) in isolated containers; per-user accounts
-and TLS for the service; more detection patterns (kernel version, more
+QEMU emulation in the isolated deep tier; per-user accounts and TLS
+for the service; more detection patterns (kernel version, more
 components).

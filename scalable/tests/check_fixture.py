@@ -36,7 +36,7 @@ print("job:", job_id)
 d = {}
 for _ in range(120):
     d = requests.get(f"{BASE}/jobs/{job_id}", headers=headers, timeout=30).json()
-    if d["job"]["status"] in ("fast_done", "failed"):
+    if d["job"]["status"] in ("fast_done", "deep_queued", "deep_running", "done", "failed"):
         break
     time.sleep(3)
 
@@ -48,7 +48,7 @@ versions = cve.get("software_versions", {})
 hs = hd.get("summary", {})
 
 checks = [
-    ("job finished", d["job"]["status"] == "fast_done"),
+    ("job finished", d["job"]["status"] in ("fast_done", "deep_queued", "deep_running", "done")),
     ("text-file credential found", any(c["file"] == "etc/router.conf" for c in fs.get("hardcoded_creds", []))),
     ("text-file private key found", "etc/ssl/server.key" in fs.get("private_keys_found", [])),
     ("empty-password account flagged, shadowed one not", [a["user"] for a in fs.get("weak_accounts", [])] == ["root"]),

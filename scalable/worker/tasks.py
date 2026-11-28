@@ -6,12 +6,15 @@ calls run inside asyncio.run() (a known seam; see CONTEXT.md).
 import asyncio
 import json
 import os
+import time
 
 import psycopg
 from mcp import Client
 from psycopg.types.json import Jsonb
+from redis import Redis
+from rq import Queue
 
-from shared.chain import build_chain_scored
+from shared.chain import build_chain_scored, build_deep_chains
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 EXTRACTION_URL = os.environ.get("EXTRACTION_AGENT_URL", "http://extraction-agent:8101/mcp")
@@ -21,6 +24,10 @@ HARDENING_URL = os.environ.get("HARDENING_AGENT_URL", "http://hardening-agent:81
 SERVICES_URL = os.environ.get("SERVICES_AGENT_URL", "http://services-agent:8105/mcp")
 FIRMWARE_DIR = os.environ.get("FIRMWARE_DIR", "/firmware")
 CACHE_TTL_DAYS = int(os.environ.get("CVE_CACHE_TTL_DAYS", "30"))
+GHIDRA_AGENT_URL = os.environ.get("GHIDRA_AGENT_URL", "http://ghidra-agent:8201/mcp")
+DEEP_TIER = os.environ.get("DEEP_TIER", "0") == "1"
+DEEP_TIMEOUT = int(os.environ.get("DEEP_TIMEOUT_SECONDS", "3300"))
+REDIS_URL = os.environ.get("REDIS_URL", "")
 
 
 class PipelineError(Exception):
@@ -125,10 +132,7 @@ async def _pipeline(conn, job_id: str) -> None:
             "INSERT INTO exploit_chains (job_id, statement, severity, evidence) VALUES (%s, %s, %s, %s)",
             (job_id, statement, severity, Jsonb(evidence)),
         )
-    conn.execute(
-        "UPDATE jobs SET status = 'fast_done', fast_tier_completed_at = now() WHERE id = %s",
-        (job_id,),
-    )
+    _finish_fast_tier(conn, job_id)
 
 
 def run_fast_tier(job_id: str) -> None:
@@ -141,3 +145,64 @@ def run_fast_tier(job_id: str) -> None:
                 "UPDATE jobs SET status = 'failed', error = %s WHERE id = %s",
                 (f"{type(e).__name__}: {e}"[:2000], job_id),
             )
+
+
+def _finish_fast_tier(conn, job_id: str) -> None:
+    """Mark the fast tier done; hand the job to the deep queue when the deep tier is enabled."""
+    if DEEP_TIER:
+        try:
+            conn.execute(
+                "UPDATE jobs SET status = 'deep_queued', fast_tier_completed_at = now() WHERE id = %s", (job_id,))
+            Queue("deep", connection=Redis.from_url(REDIS_URL)).enqueue(
+                "tasks.run_deep_tier", job_id, job_timeout=DEEP_TIMEOUT + 300)
+            return
+        except Exception:
+            pass   # the fast results are complete either way
+    conn.execute("UPDATE jobs SET status = 'fast_done', fast_tier_completed_at = now() WHERE id = %s", (job_id,))
+
+
+async def _deep(conn, job_id: str) -> dict:
+    row = conn.execute(
+        "SELECT data FROM findings WHERE job_id = %s AND agent = 'extraction' ORDER BY id DESC LIMIT 1", (job_id,)
+    ).fetchone()
+    fs_root = (row[0] or {}).get("filesystem_root") if row else None
+    if not fs_root:
+        raise PipelineError("no extracted filesystem to analyze")
+    svc = conn.execute(
+        "SELECT data FROM findings WHERE job_id = %s AND agent = 'services' ORDER BY id DESC LIMIT 1", (job_id,)
+    ).fetchone()
+    services = (svc[0] or {}).get("services", []) if svc else []
+    hints = sorted({p for s in services for p in s.get("binary_paths", [])})
+
+    started = await _call(GHIDRA_AGENT_URL, "start_analysis", {"root": fs_root, "hints": hints})
+    if "error" in started:
+        raise PipelineError(f"ghidra: {started['error']}")
+    run_id, deadline = started["run_id"], time.monotonic() + DEEP_TIMEOUT
+    while True:
+        await asyncio.sleep(5)
+        state = await _call(GHIDRA_AGENT_URL, "get_analysis", {"run_id": run_id})
+        if state.get("status") == "done":
+            return state["result"]
+        if state.get("status") in ("error", "unknown"):
+            raise PipelineError(state.get("error", "analysis state lost (the Ghidra agent restarted?)"))
+        if time.monotonic() > deadline:
+            raise PipelineError("deep analysis timed out")
+
+
+def run_deep_tier(job_id: str) -> None:
+    """Deep tier: a failure is recorded as a finding and never invalidates the fast results."""
+    with psycopg.connect(DATABASE_URL, autocommit=True) as conn:
+        conn.execute("UPDATE jobs SET status = 'deep_running' WHERE id = %s", (job_id,))
+        chains = []
+        try:
+            data = asyncio.run(_deep(conn, job_id))
+            chains = build_deep_chains(data)
+        except Exception as e:
+            data = {"error": f"{type(e).__name__}: {e}"[:600]}
+        conn.execute("INSERT INTO findings (job_id, tier, agent, data) VALUES (%s, 'deep', 'ghidra', %s)",
+                     (job_id, Jsonb(data)))
+        for statement, severity, evidence in chains:
+            conn.execute(
+                "INSERT INTO exploit_chains (job_id, statement, severity, evidence) VALUES (%s, %s, %s, %s)",
+                (job_id, statement, severity, Jsonb(evidence)))
+        conn.execute("UPDATE jobs SET status = 'done', deep_tier_completed_at = now() WHERE id = %s", (job_id,))

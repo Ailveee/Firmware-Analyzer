@@ -10,7 +10,7 @@ jobs = requests.get(f"{BASE}/jobs", headers=headers(), timeout=30).json()["jobs"
 
 
 def latest(name):
-    return next((j["id"] for j in jobs if j["firmware_filename"] == name and j["status"] in ("fast_done", "done")), None)
+    return next((j["id"] for j in jobs if j["firmware_filename"] == name and j["status"] in ("fast_done", "deep_queued", "deep_running", "done")), None)
 
 
 a, b = latest("fixture.sqfs"), latest("fixture-cpio.bin")

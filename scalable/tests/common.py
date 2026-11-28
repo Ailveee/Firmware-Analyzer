@@ -7,6 +7,7 @@ import time
 import requests
 
 BASE = os.environ.get("API_URL", "http://localhost:8000")
+FAST_DONE = ("fast_done", "deep_queued", "deep_running", "done", "failed")
 
 
 def api_key() -> str:
@@ -26,7 +27,7 @@ def headers() -> dict:
     return {"Authorization": f"Bearer {k}"} if k else {}
 
 
-def upload_and_wait(path: str, timeout_s: int = 360) -> dict:
+def upload_and_wait(path: str, timeout_s: int = 360, until=FAST_DONE) -> dict:
     p = pathlib.Path(path)
     if not p.exists():
         sys.exit(f"{p} is missing: build the fixture first")
@@ -38,7 +39,7 @@ def upload_and_wait(path: str, timeout_s: int = 360) -> dict:
     d, deadline = {}, time.time() + timeout_s
     while time.time() < deadline:
         d = requests.get(f"{BASE}/jobs/{job_id}", headers=headers(), timeout=30).json()
-        if d["job"]["status"] in ("fast_done", "done", "failed"):
+        if d["job"]["status"] in until:
             break
         time.sleep(3)
     return d

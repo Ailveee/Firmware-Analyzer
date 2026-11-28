@@ -1,0 +1,25 @@
+FROM ubuntu:24.04 AS fetch
+ARG GHIDRA_URL
+ARG GHIDRA_SHA256
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates unzip \
+    && rm -rf /var/lib/apt/lists/*
+RUN test -n "$GHIDRA_URL" && test -n "$GHIDRA_SHA256" \
+ && curl -fsSL -o /tmp/ghidra.zip "$GHIDRA_URL" \
+ && echo "$GHIDRA_SHA256  /tmp/ghidra.zip" | sha256sum -c - \
+ && unzip -q /tmp/ghidra.zip -d /opt && mv /opt/ghidra_* /opt/ghidra
+
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-21-jdk-headless python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=fetch /opt/ghidra /opt/ghidra
+RUN sed -i 's/^MAXMEM=.*/MAXMEM=2G/' /opt/ghidra/support/launch.properties \
+ && python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir "mcp>=2,<3" "pyelftools>=0.30"
+RUN useradd -m -u 10001 agent
+WORKDIR /app
+COPY ghidra_agent.py .
+COPY ghidra_scripts /opt/fwa-scripts
+USER agent
+ENV PATH="/opt/venv/bin:$PATH" GHIDRA_HOME=/opt/ghidra
+EXPOSE 8201
+CMD ["python", "ghidra_agent.py"]

@@ -13,7 +13,7 @@ chains = d["exploit_chains"]
 versions = cve.get("software_versions", {})
 
 checks = [
-    ("job finished", d["job"]["status"] == "fast_done"),
+    ("job finished", d["job"]["status"] in ("fast_done", "deep_queued", "deep_running", "done")),
     ("cpio extracted to a filesystem root", "cpio" in (ex.get("filesystem_root") or "")),
     ("two executables scored, one ARM and one MIPS",
      hs.get("executables") == 2 and set(hs.get("architectures", {})) == {"EM_ARM", "EM_MIPS"}),

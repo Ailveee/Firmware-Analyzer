@@ -72,6 +72,7 @@ synthetic firmware with planted findings now tests the detection paths DVRF does
 
 ## Where it goes next
 
-QEMU emulation inside the already-built isolated deep tier; more component patterns; and per-user accounts with TLS
+Future work is in `FUTURE_WORK.md`: emulation is left out on purpose, because it would execute untrusted code and
+break the "nothing from the image is executed" boundary; more component patterns; and per-user accounts with TLS
 for the service. An optional deep tier already runs Ghidra static analysis in a locked-down container and reports
 call sites of risky functions in network-facing binaries as review leads.

@@ -96,6 +96,7 @@ CycloneDX SBOM of the detected components can be exported.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): components, data flow, permissions, how to add an agent
 - [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md): why it is built this way, what it finds, what it got wrong and fixed
 - [`docs/DEMO.md`](docs/DEMO.md): a six-minute demo script and the questions to expect
+- [`docs/FUTURE_WORK.md`](docs/FUTURE_WORK.md): scope decisions (why nothing is emulated) and planned work
 
 ## Run it
 
@@ -138,6 +139,5 @@ ARM and big-endian MIPS binaries, and `tests/check_compare.py` checks the versio
 
 ## Roadmap
 
-QEMU emulation in the isolated deep tier; per-user accounts and TLS
-for the service; more detection patterns (kernel version, more
-components).
+See [`docs/FUTURE_WORK.md`](docs/FUTURE_WORK.md): emulation is out of scope on purpose (nothing from a firmware
+image is executed), plus per-user accounts with TLS and more detection patterns.

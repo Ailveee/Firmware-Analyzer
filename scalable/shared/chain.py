@@ -125,7 +125,7 @@ def build_chain_scored(fs_findings: dict, cve_findings: list, services=None, har
             f"{cve['component']} {cve['version']} falls in the affected range of {total} known CVEs; "
             f"highest-scored candidates: {listed}. Indicative only: vendors often backport "
             f"fixes without changing the version string.",
-            "high" if top[0]["cvss"] >= 9.0 else "medium",
+            "medium",   # version-range candidates are unconfirmed; high is reserved for confirmed exposure
             evidence,
         ))
 

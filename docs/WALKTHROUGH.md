@@ -20,7 +20,9 @@ replaced without touching the others, and the dashboard can show exactly what ea
 **Evidence tiers instead of confident claims.** The report says how sure it is. A service that a startup script
 launches is "starts at boot"; a name found inside a compiled init binary is "possible"; a binary with no
 reference anywhere is "not confirmed". CVE results are version-range candidates, and the sentence that reports
-them says vendors often backport fixes without changing a version string.
+them says vendors often backport fixes without changing a version string. Severity follows the evidence: "high" is
+reserved for exposure the tool confirmed (for example a service that starts at boot together with real credentials),
+so version-range CVE matches are capped at medium.
 
 **Least privilege around untrusted input.** Agents run as a non-root user, mount the extracted tree read-only
 (only extraction can write), refuse paths outside their volume and never follow symlinks out of the image.

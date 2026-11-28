@@ -6,10 +6,10 @@ Each agent can be run and tested alone, and every statement in a report points b
 produced it.
 
 ```mermaid
-graph LR
+flowchart LR
   UI["Dashboard (browser)"] -->|"upload, poll"| API["Flask API"]
-  API -->|"enqueue job"| REDIS["Redis (RQ broker)"]
-  API --> PG["PostgreSQL"]
+  API -->|"enqueue job"| REDIS[("Redis (RQ broker)")]
+  API --> PG[("PostgreSQL")]
   REDIS --> WORKER["worker-fast"]
   WORKER --> PG
   WORKER -->|"MCP over HTTP"| EXT["extraction agent"]
@@ -18,9 +18,9 @@ graph LR
   WORKER -->|"MCP over HTTP"| HRD["hardening agent"]
   WORKER -->|"MCP over HTTP"| CVE["cve agent"]
   CVE -->|"HTTPS"| NVD["NVD API"]
-  API -.->|"writes"| FWV["firmware volume"]
+  API -.->|"writes"| FWV[("firmware volume")]
   FWV -.->|"read-only"| EXT
-  EXT -.->|"writes"| WKV["work volume"]
+  EXT -.->|"writes"| WKV[("work volume")]
   WKV -.->|"read-only"| FSA
   WKV -.->|"read-only"| SVC
   WKV -.->|"read-only"| HRD

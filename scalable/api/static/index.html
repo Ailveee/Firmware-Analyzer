@@ -111,16 +111,16 @@ details.menu>summary::-webkit-details-marker{display:none}
 @media (max-width:760px){.stepper{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
 
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:22px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-bottom:22px}
 .kpi{font:inherit;text-align:left;cursor:pointer;color:var(--text);background:var(--surface);border:1px solid var(--border);
   border-radius:12px;padding:14px 16px;transition:border-color .15s}
 .kpi:hover{border-color:var(--accent)}
 .kpi .n{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.15;color:var(--c,var(--text))}
 .kpi .t{font-size:12.5px;color:var(--dim)}
 
-.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--border);margin-bottom:18px;scrollbar-width:thin}
+.tabs{display:flex;flex-wrap:wrap;gap:2px 4px;border-bottom:1px solid var(--border);margin-bottom:18px}
 .tabs button{font:inherit;font-size:14px;font-weight:500;color:var(--dim);background:none;border:0;border-bottom:2px solid transparent;
-  padding:10px 14px;cursor:pointer;white-space:nowrap;display:flex;gap:8px;align-items:center}
+  padding:10px 12px;cursor:pointer;white-space:nowrap;display:flex;gap:8px;align-items:center}
 .tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent)}
 .count{font-size:11.5px;color:var(--dim);background:var(--surface2);border-radius:999px;padding:0 8px;min-width:22px;text-align:center}
 .count:empty{display:none}
@@ -268,12 +268,12 @@ details.raw pre{margin:10px 0 0;font-size:12px;color:var(--dim);white-space:pre-
       <div id="kpis" class="kpis"></div>
 
       <div class="tabs" id="tabs" role="tablist" aria-label="Findings">
-        <button role="tab" id="tab-chains" aria-controls="panel-chains" aria-selected="true" data-tab="chains">Exploit chains <span class="count" id="cnt-chains"></span></button>
-        <button role="tab" id="tab-cves" aria-controls="panel-cves" aria-selected="false" tabindex="-1" data-tab="cves">Components &amp; CVEs <span class="count" id="cnt-cves"></span></button>
-        <button role="tab" id="tab-services" aria-controls="panel-services" aria-selected="false" tabindex="-1" data-tab="services">Boot services <span class="count" id="cnt-services"></span></button>
+        <button role="tab" id="tab-chains" aria-controls="panel-chains" aria-selected="true" data-tab="chains">Chains <span class="count" id="cnt-chains"></span></button>
+        <button role="tab" id="tab-cves" aria-controls="panel-cves" aria-selected="false" tabindex="-1" data-tab="cves">CVEs <span class="count" id="cnt-cves"></span></button>
+        <button role="tab" id="tab-services" aria-controls="panel-services" aria-selected="false" tabindex="-1" data-tab="services">Services <span class="count" id="cnt-services"></span></button>
         <button role="tab" id="tab-hardening" aria-controls="panel-hardening" aria-selected="false" tabindex="-1" data-tab="hardening">Hardening <span class="count" id="cnt-hardening"></span></button>
-        <button role="tab" id="tab-secrets" aria-controls="panel-secrets" aria-selected="false" tabindex="-1" data-tab="secrets">Secrets &amp; exposures <span class="count" id="cnt-secrets"></span></button>
-        <button role="tab" id="tab-deep" aria-controls="panel-deep" aria-selected="false" tabindex="-1" data-tab="deep">Deep analysis <span class="count" id="cnt-deep"></span></button>
+        <button role="tab" id="tab-secrets" aria-controls="panel-secrets" aria-selected="false" tabindex="-1" data-tab="secrets">Secrets <span class="count" id="cnt-secrets"></span></button>
+        <button role="tab" id="tab-deep" aria-controls="panel-deep" aria-selected="false" tabindex="-1" data-tab="deep">Deep <span class="count" id="cnt-deep"></span></button>
         <button role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" tabindex="-1" data-tab="changes">Changes</button>
         <button role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1" data-tab="raw">Raw output <span class="count" id="cnt-raw"></span></button>
       </div>
@@ -524,7 +524,7 @@ function renderSecrets(d){
     (fs.credential_strings_in_binaries || []).map(c => ['credential-like string', c.file, c.match_context]),
     (fs.key_markers_in_binaries || []).map(k => ['key marker', k, 'PEM header string inside a compiled file']));
   el.innerHTML = title +
-    grp('Credentials in text files', 'Pattern matches in configs and scripts: candidates for manual review, not confirmed secrets.', fs.hardcoded_creds || [], c => row(c.file, c.match_context)) +
+    grp('Credentials in text files', 'Pattern matches in configs and scripts: candidates for manual review, not confirmed secrets.' + (fs.web_assets_skipped ? ' ' + fs.web_assets_skipped + ' HTML/JS/CSS files with password-like names were not counted: in UI code those are variable names, not secrets.' : ''), fs.hardcoded_creds || [], c => row(c.file, c.match_context)) +
     grp('Private keys in text files', 'Files containing a PEM private-key header.', fs.private_keys_found || [], k => row(k, '')) +
     grp('Accounts with weak or empty passwords', 'Empty passwords, MD5 ($1$) or legacy DES hashes. A shadowed “x” is not flagged.', fs.weak_accounts || [], a => row(a.file, a.user + ' · ' + a.field)) +
     grp('Debug service files', 'Files named like telnetd, dropbear or inetd configs. Presence is not proof the service runs; see Boot services.', fs.debug_services || [], s => row(s, '')) +

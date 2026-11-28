@@ -20,7 +20,9 @@ replaced without touching the others, and the dashboard can show exactly what ea
 **Evidence tiers instead of confident claims.** The report says how sure it is. A service that a startup script
 launches is "starts at boot"; a name found inside a compiled init binary is "possible"; a binary with no
 reference anywhere is "not confirmed". CVE results are version-range candidates, and the sentence that reports
-them says vendors often backport fixes without changing a version string.
+them says vendors often backport fixes without changing a version string. Severity follows the evidence: "high" is
+reserved for exposure the tool confirmed (for example a service that starts at boot together with real credentials),
+so version-range CVE matches are capped at medium.
 
 **Least privilege around untrusted input.** Agents run as a non-root user, mount the extracted tree read-only
 (only extraction can write), refuse paths outside their volume and never follow symlinks out of the image.
@@ -51,6 +53,11 @@ none of that was supported. Findings are now split by file type, secrets only co
 files with a real value, `telnetd` is "present", and a debug-service chain is high severity only when something
 confirms it starts at boot. On DVRF that removed the dramatic chain, which is the correct result.
 
+The first real vendor image (a TP-Link router) found the same mistake again, one level up: seventeen "credential
+hits" that were all variable names in the web UI's HTML and JavaScript, which had also pushed a debug-service chain to
+high severity. Web assets are now not scanned for credentials (the report counts how many were ignored), values that
+look like code are rejected, and dropbear is described as an SSH server and no longer as a cleartext shell.
+
 Two smaller bugs showed up while designing tests: an `x` in a password field (a shadowed password, normal and
 safe) was flagged as weak, and the hardening chain would have fired on a fully hardened image. A small
 synthetic firmware with planted findings now tests the detection paths DVRF does not exercise.
@@ -65,6 +72,7 @@ synthetic firmware with planted findings now tests the detection paths DVRF does
 
 ## Where it goes next
 
-QEMU emulation inside the already-built isolated deep tier; more component patterns; and per-user accounts with TLS
+Future work is in `FUTURE_WORK.md`: emulation is left out on purpose, because it would execute untrusted code and
+break the "nothing from the image is executed" boundary; more component patterns; and per-user accounts with TLS
 for the service. An optional deep tier already runs Ghidra static analysis in a locked-down container and reports
 call sites of risky functions in network-facing binaries as review leads.

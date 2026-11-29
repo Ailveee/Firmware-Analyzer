@@ -97,6 +97,7 @@ CycloneDX SBOM of the detected components can be exported.
 - [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md): why it is built this way, what it finds, what it got wrong and fixed
 - [`docs/DEMO.md`](docs/DEMO.md): a six-minute demo script and the questions to expect
 - [`docs/FUTURE_WORK.md`](docs/FUTURE_WORK.md): scope decisions (why nothing is emulated) and planned work
+- [`docs/STUDY_GUIDE.md`](docs/STUDY_GUIDE.md): a guided tour of one chain from file to screen, with questions and answers
 
 ## Run it
 
@@ -141,3 +142,7 @@ ARM and big-endian MIPS binaries, and `tests/check_compare.py` checks the versio
 
 See [`docs/FUTURE_WORK.md`](docs/FUTURE_WORK.md): emulation is out of scope on purpose (nothing from a firmware
 image is executed), plus per-user accounts with TLS and more detection patterns.
+
+## License
+
+MIT, see [`LICENSE`](LICENSE).
